@@ -14,7 +14,7 @@ import {
 import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar"
 
 /** Sidebar menu item that switches between light, dark and system themes. */
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme()
   const { isMobile, state } = useSidebar()
   // Open upward inside the sidebar, matching the button's width; when the
@@ -23,7 +23,7 @@ export function ThemeToggle() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <SidebarMenuButton tooltip="Theme" aria-label="Change theme">
+        <SidebarMenuButton tooltip="Theme" aria-label="Change theme" className={className}>
           <SunIcon className="dark:hidden" />
           <MoonIcon className="hidden dark:block" />
           <span>Theme</span>

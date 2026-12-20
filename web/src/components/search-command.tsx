@@ -8,7 +8,7 @@ import {
   GlobeIcon,
   LayoutDashboardIcon,
   LinkIcon,
-  SearchIcon,
+  PlugIcon,
   SettingsIcon,
 } from "lucide-react"
 
@@ -21,9 +21,14 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
-import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar"
+import { useSidebar } from "@/components/ui/sidebar"
 import { get } from "@/lib/client"
 import type { SearchResults } from "@/lib/types"
+
+const OPEN_EVENT = "lumen:open-search"
+
+/** Opens the search dialog from any button; the dialog itself is mounted once. */
+export const openSearch = () => window.dispatchEvent(new Event(OPEN_EVENT))
 
 export function SearchCommand() {
   const router = useRouter()
@@ -40,8 +45,13 @@ export function SearchCommand() {
         setOpen((o) => !o)
       }
     }
+    const onOpen = () => setOpen(true)
     document.addEventListener("keydown", onKey)
-    return () => document.removeEventListener("keydown", onKey)
+    window.addEventListener(OPEN_EVENT, onOpen)
+    return () => {
+      document.removeEventListener("keydown", onKey)
+      window.removeEventListener(OPEN_EVENT, onOpen)
+    }
   }, [])
 
   useEffect(() => {
@@ -72,20 +82,6 @@ export function SearchCommand() {
 
   return (
     <>
-      <SidebarMenuButton
-        variant="outline"
-        tooltip="Search (⌘K)"
-        // Keep it looking like a field on hover: same background, slightly stronger outline.
-        className="text-muted-foreground hover:bg-background hover:text-foreground hover:shadow-[0_0_0_1px_var(--ring)] data-open:hover:bg-background"
-        onClick={() => setOpen(true)}
-        aria-keyshortcuts="Meta+K Control+K"
-      >
-        <SearchIcon />
-        <span className="flex-1">Search…</span>
-        <kbd className="pointer-events-none rounded-sm border bg-muted px-1.5 font-mono text-[10px] group-data-[collapsible=icon]:hidden">
-          ⌘K
-        </kbd>
-      </SidebarMenuButton>
       <CommandDialog open={open} onOpenChange={setOpen} className="sm:max-w-xl" title="Search Lumen" description="Search cases, evidence and hashes">
         <Command shouldFilter={false}>
           <CommandInput
@@ -127,6 +123,9 @@ export function SearchCommand() {
                 </CommandItem>
                 <CommandItem onSelect={() => go("/evidence")}>
                   <FileIcon /> Evidence
+                </CommandItem>
+                <CommandItem onSelect={() => go("/connections")}>
+                  <PlugIcon /> Connections
                 </CommandItem>
                 <CommandItem onSelect={() => go("/custody")}>
                   <LinkIcon /> Chain of custody

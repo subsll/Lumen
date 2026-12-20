@@ -4,6 +4,8 @@ import { Geist, Geist_Mono } from "next/font/google"
 import { AppSidebar } from "@/components/app-sidebar"
 import { ThemeProvider } from "@/components/theme-provider"
 import { UnlockScreen } from "@/components/unlock-screen"
+import { MonitorBadgeProvider } from "@/components/monitor-badge"
+import { SearchCommand } from "@/components/search-command"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -37,19 +39,23 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" suppressHydrationWarning className={`${sans.variable} ${mono.variable} antialiased`}>
       <body>
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
           <TooltipProvider delayDuration={300}>
             {locked ? (
               <UnlockScreen status={vault} />
             ) : (
+            <MonitorBadgeProvider>
             <SidebarProvider>
               <AppSidebar openCases={open} investigator={investigator} version={settings?.version ?? ""} vaultProtected={vault.protected} />
               <SidebarInset>
-                {/* No top bar: on desktop the sidebar collapses via its rail or ⌘B; on phones this opens it. */}
+                {/* No top bar: search and collapse live in the sidebar header; on phones this opens the sidebar. */}
                 <SidebarTrigger className="fixed top-3 left-3 z-20 border bg-background/90 shadow-sm backdrop-blur md:hidden" />
-                <main className="flex flex-1 flex-col gap-6 p-4 pt-14 md:p-6 lg:p-8">{children}</main>
+                <SearchCommand />
+                {/* One centred column with generous gutters, as in the reference. */}
+                <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-4 pt-16 pb-16 md:px-10 md:pt-12">{children}</main>
               </SidebarInset>
             </SidebarProvider>
+            </MonitorBadgeProvider>
             )}
           </TooltipProvider>
           <Toaster richColors position="bottom-right" />
