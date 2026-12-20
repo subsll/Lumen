@@ -83,9 +83,8 @@ export function AppSidebar({
     <Sidebar collapsible="icon">
       {/* Same 56px height as the top bar so the two read as one line. */}
       <SidebarHeader className="h-14 flex-row items-center gap-1 px-3 py-0 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:pt-4">
-        <Link href="/" className="flex min-w-0 flex-1 items-center gap-2 rounded-md group-data-[collapsible=icon]:justify-center">
-          <LumenMark className="size-6 shrink-0 text-brand" />
-          <span className="truncate text-[0.95rem] font-medium group-data-[collapsible=icon]:hidden">Lumen</span>
+        <Link href="/" aria-label="Lumen home" className="flex min-w-0 flex-1 items-center rounded-md group-data-[collapsible=icon]:justify-center">
+          <LumenMark className="size-6 shrink-0" />
         </Link>
         <div className="flex items-center group-data-[collapsible=icon]:flex-col">
           <Button variant="ghost" size="icon-sm" className="text-muted-foreground group-data-[collapsible=icon]:hidden" onClick={openSearch} aria-label="Search (⌘K)" title="Search (⌘K)">
