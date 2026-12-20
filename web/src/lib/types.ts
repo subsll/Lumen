@@ -53,6 +53,10 @@ export interface Evidence {
   primary_mime: string
   primary_artifact_id: string | null
   artifact_count: number
+  /** First capture of the series this re-capture belongs to. */
+  snapshot_of: string | null
+  /** Number of captures in the series (1 for anything that was not captured again). */
+  snapshot_count: number
   artifacts?: Artifact[]
   capture?: CaptureSummary | null
 }
@@ -98,6 +102,44 @@ export interface Dashboard {
   recent_activity: CustodyEvent[]
   chain_head: { seq: number; hash: string }
   open_cases: Case[]
+}
+
+export interface AiStatus {
+  provider: "melious"
+  /** A Melious API key is stored (encrypted in the vault). The key itself is never sent to the browser. */
+  configured: boolean
+  key_hint: string
+  key_updated_at?: string
+  model: string
+}
+
+export interface AiModel {
+  id: string
+  owned_by: string
+  context_length?: number
+  vision: boolean
+  reasoning: boolean
+  input_eur_per_million?: number
+  output_eur_per_million?: number
+}
+
+export interface AiSummary {
+  id: string
+  evidence_id: string
+  provider: string
+  model: string
+  summary: string
+  input_sha256: string
+  input_chars: number
+  prompt_tokens: number
+  completion_tokens: number
+  created_at: string
+}
+
+export interface SnapshotSeries {
+  root_id: string
+  /** Every capture in the series, oldest first, with artifacts and capture details. */
+  items: Evidence[]
 }
 
 export interface Settings {
@@ -200,4 +242,121 @@ export interface VaultStatus {
   rotation_pending: boolean
   idle_timeout_seconds: number
   keys: VaultKey[]
+}
+
+export type EntityKind = "person" | "account" | "organization" | "domain" | "email" | "phone" | "location" | "other"
+
+export interface GraphNode {
+  id: string
+  evidence_id: string | null
+  kind: "evidence" | EntityKind
+  label: string
+  notes: string
+  x: number
+  y: number
+  hidden: boolean
+  exhibit_ref?: string
+  evidence_kind?: "file" | "web_capture"
+  source?: string
+  integrity_status?: IntegrityStatus
+}
+
+export interface GraphLink {
+  id: string
+  source_id: string
+  target_id: string
+  label: string
+}
+
+export interface CaseGraph {
+  nodes: GraphNode[]
+  links: GraphLink[]
+}
+
+export type MonitorOutcome = "baseline" | "unchanged" | "changed" | "removed" | "restored" | "inconclusive" | "error"
+
+export interface CollectorRemote {
+  collector_id: string
+  name: string
+  version: string
+  monitors: number
+  pending: number
+  staged_bytes: number
+  now: string
+  proxy: boolean
+}
+
+export type CollectorStatus =
+  | { paired: false }
+  | {
+      paired: true
+      name: string
+      endpoint: string
+      collector_id: string
+      collector_name: string
+      paired_at: string
+      last_sync_at: string | null
+      last_sync_error: string
+      certificate_sha256: string
+      ed25519_pub: string
+      remote?: CollectorRemote
+      remote_error?: string
+    }
+
+export interface Monitor {
+  id: string
+  case_id: string
+  case_reference: string
+  case_title: string
+  evidence_root: string | null
+  root_exhibit: string | null
+  kind: "web" | "file"
+  url: string
+  title: string
+  interval_seconds: number
+  selector: string
+  ignore_patterns: string[]
+  status: "active" | "paused" | "stopped"
+  pending_push: boolean
+  state: "pending" | "online" | "removed"
+  last_outcome: MonitorOutcome | null
+  last_reason: string
+  check_count: number
+  capture_count: number
+  unread_alerts: number
+  last_check_at: string | null
+  last_change_at: string | null
+  created_at: string
+  recent: MonitorOutcome[]
+}
+
+export interface MonitorCheck {
+  id: string
+  checked_at: string
+  outcome: MonitorOutcome
+  http_status: number
+  final_url: string
+  title: string
+  content_sha256: string
+  lines_added: number
+  lines_removed: number
+  reason: string
+  evidence_id: string | null
+  exhibit: string | null
+  received_at: string
+}
+
+export interface MonitorAlert {
+  id: string
+  monitor_id: string
+  monitor_title: string
+  monitor_url: string
+  case_reference: string
+  check_id: string | null
+  kind: "baseline" | "changed" | "removed" | "restored" | "unreachable" | "blocked"
+  summary: string
+  evidence_id: string | null
+  exhibit: string | null
+  created_at: string
+  read_at: string | null
 }

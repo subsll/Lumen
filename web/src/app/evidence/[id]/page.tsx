@@ -3,18 +3,23 @@ import Link from "next/link"
 import { CheckCircle2Icon, FileIcon, GlobeIcon } from "lucide-react"
 
 import { ArtifactActions, ArtifactPreview, VerifyEvidenceButton } from "@/components/actions"
+import { AiSummaryCard } from "@/components/ai-summary"
+import { MonitorThisButton } from "@/components/monitors"
 import { IntegrityBadge, TagList } from "@/components/badges"
 import { CustodyTimeline } from "@/components/custody-timeline"
 import { HashValue } from "@/components/hash-value"
 import { CaptureNetworkCard } from "@/components/capture-details"
 import { DnsRecordsCard } from "@/components/dns-records-card"
 import { PageHeader } from "@/components/page-header"
+import { PlatformIcon } from "@/components/platform-icon"
+import { SnapshotsCard } from "@/components/snapshots"
 import { Pagination, readPage } from "@/components/pagination"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { api } from "@/lib/api"
 import { formatBytes, formatUTC, roleLabel } from "@/lib/format"
-import type { CustodyEvent, Evidence, Paged } from "@/lib/types"
+import { detectPlatform } from "@/lib/platforms"
+import type { AiStatus, AiSummary, CollectorStatus, CustodyEvent, Evidence, Monitor, Paged, SnapshotSeries } from "@/lib/types"
 
 export async function generateMetadata({ params }: PageProps<"/evidence/[id]">): Promise<Metadata> {
   const { id } = await params
@@ -35,12 +40,23 @@ export default async function EvidencePage({ params, searchParams }: PageProps<"
   const { id } = await params
   const sp = await searchParams
   const tl = readPage(sp, "page", "size", 25)
-  const [e, eventPage] = await Promise.all([
+  const [e, eventPage, ai, summaries] = await Promise.all([
     api<Evidence>(`/api/evidence/${id}`),
     api<Paged<CustodyEvent>>(`/api/evidence/${id}/custody?${tl.query}`),
+    api<AiStatus>("/api/ai"),
+    api<{ items: AiSummary[] }>(`/api/evidence/${id}/summaries`),
   ])
   const events = eventPage.items
   const capture = e.capture ?? null
+  const snapshots = e.kind === "web_capture" ? (await api<SnapshotSeries>(`/api/evidence/${id}/snapshots`)).items : []
+  // A monitor that follows this exhibit's series, if any.
+  const seriesRoot = e.snapshot_of ?? e.id
+  const monitorable = e.kind === "web_capture" || /^https?:\/\//.test(e.source ?? "")
+  const [monitorList, collector] = monitorable
+    ? await Promise.all([api<{ items: Monitor[] }>(`/api/monitors?case_id=${e.case_id}`), api<CollectorStatus>("/api/collector?remote=0")])
+    : [{ items: [] as Monitor[] }, { paired: false } as CollectorStatus]
+  const watching = monitorList.items.find((m) => m.evidence_root === seriesRoot)
+  const platform = detectPlatform(e.source || capture?.requested_url)
   const artifacts = e.artifacts ?? []
   const preview = artifacts.find((a) => a.role === "screenshot") ?? artifacts.find((a) => a.role === "original")
 
@@ -73,12 +89,21 @@ export default async function EvidencePage({ params, searchParams }: PageProps<"
             <span>Last verified {e.last_verified_at ? formatUTC(e.last_verified_at) : "never"}</span>
           </span>
         }
-        actions={<VerifyEvidenceButton evidenceId={e.id} />}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {monitorable && (watching || collector.paired) && <MonitorThisButton evidenceId={e.id} existing={watching?.id} />}
+            <VerifyEvidenceButton evidenceId={e.id} />
+          </div>
+        }
       />
 
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div className="flex min-w-0 flex-col gap-6">
+          <AiSummaryCard key={summaries.items[0]?.id ?? "none"} evidenceId={e.id} status={ai} initial={summaries.items} />
+
           {preview && <ArtifactPreview artifact={preview} />}
+
+          {snapshots.length > 0 && <SnapshotsCard items={snapshots} currentId={e.id} />}
 
           <Card>
             <CardHeader>
@@ -150,10 +175,19 @@ export default async function EvidencePage({ params, searchParams }: PageProps<"
             <CardContent>
               <dl className="grid gap-4">
                 <Row label="Case">
-                  <Link href={`/cases/${e.case_id}`} className="text-primary hover:underline">
+                  <Link href={`/cases/${e.case_id}`} className="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
                     {e.case_reference} · {e.case_title}
                   </Link>
                 </Row>
+                {platform && (
+                  <Row label="Platform">
+                    <span className="flex items-center gap-2">
+                      <PlatformIcon platform={platform} />
+                      {platform.name}
+                      {platform.handle && <span className="font-mono text-xs text-muted-foreground">{platform.handle}</span>}
+                    </span>
+                  </Row>
+                )}
                 <Row label="Source">
                   {e.source ? (
                     /^https?:\/\//.test(e.source) ? (

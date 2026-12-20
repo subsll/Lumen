@@ -1,6 +1,8 @@
 import Link from "next/link"
 import {
   ArchiveIcon,
+  BellRingIcon,
+  BotIcon,
   CameraIcon,
   DownloadIcon,
   EyeIcon,
@@ -10,14 +12,21 @@ import {
   ListTreeIcon,
   LockIcon,
   LockOpenIcon,
-  type LucideIcon,
   PencilIcon,
+  RadarIcon,
+  ServerIcon,
+  SettingsIcon,
+  Share2Icon,
   ShieldAlertIcon,
   ShieldCheckIcon,
-  SettingsIcon,
+  SparklesIcon,
   StickyNoteIcon,
+  UnlinkIcon,
+  UserMinusIcon,
+  UserPlusIcon,
   WorkflowIcon,
   XCircleIcon,
+  type LucideIcon,
 } from "lucide-react"
 
 import { actionLabel, formatUTC, shortHash, statusLabel } from "@/lib/format"
@@ -29,9 +38,25 @@ const ICONS: Record<string, { icon: LucideIcon; tone?: string }> = {
   "case.updated": { icon: PencilIcon },
   "case.status_changed": { icon: WorkflowIcon, tone: "text-blue-600 dark:text-blue-400" },
   "case.note_added": { icon: StickyNoteIcon },
+  "graph.entity_added": { icon: UserPlusIcon },
+  "graph.entity_updated": { icon: PencilIcon },
+  "graph.entity_removed": { icon: UserMinusIcon },
+  "graph.link_added": { icon: Share2Icon },
+  "graph.link_updated": { icon: PencilIcon },
+  "graph.link_removed": { icon: UnlinkIcon },
   "case.exported": { icon: ArchiveIcon, tone: "text-violet-600 dark:text-violet-400" },
   "evidence.registered": { icon: FilePlusIcon, tone: "text-primary" },
   "evidence.captured": { icon: CameraIcon, tone: "text-primary" },
+  "evidence.recaptured": { icon: CameraIcon, tone: "text-primary" },
+  "evidence.ai_summarized": { icon: SparklesIcon, tone: "text-violet-600 dark:text-violet-400" },
+  "ai.key_set": { icon: BotIcon },
+  "evidence.collected": { icon: RadarIcon, tone: "text-primary" },
+  "monitor.created": { icon: RadarIcon },
+  "monitor.updated": { icon: RadarIcon },
+  "monitor.alert": { icon: BellRingIcon, tone: "text-amber-600 dark:text-amber-400" },
+  "collector.paired": { icon: ServerIcon },
+  "collector.unpaired": { icon: ServerIcon },
+  "ai.key_removed": { icon: BotIcon },
   "evidence.metadata_updated": { icon: PencilIcon },
   "evidence.integrity_verified": { icon: ShieldCheckIcon, tone: "text-emerald-600 dark:text-emerald-400" },
   "evidence.integrity_failed": { icon: ShieldAlertIcon, tone: "text-red-600 dark:text-red-400" },
@@ -56,6 +81,16 @@ function summary(e: CustodyEvent): string | null {
       return `${statusLabel(d.from as CaseStatus)} → ${statusLabel(d.to as CaseStatus)}${d.reason ? `: ${d.reason}` : ""}`
     case "case.note_added":
       return String(d.body ?? "")
+    case "graph.entity_added":
+    case "graph.entity_removed":
+      return `${d.label} (${d.kind})`
+    case "graph.entity_updated":
+      return `${d.label} · changed: ${Object.keys((d.changes as object) ?? {}).join(", ")}`
+    case "graph.link_added":
+    case "graph.link_removed":
+      return `${d.from} → ${d.to}${d.label ? ` · “${d.label}”` : ""}`
+    case "graph.link_updated":
+      return `${d.from} → ${d.to} · “${d.label_from || "no label"}” → “${d.label || "no label"}”`
     case "case.opened":
       return `${d.reference} · ${d.title}`
     case "case.updated":
@@ -64,6 +99,22 @@ function summary(e: CustodyEvent): string | null {
       return `Changed: ${Object.keys(d).join(", ")}`
     case "evidence.captured":
       return String(d.final_url ?? "")
+    case "evidence.ai_summarized":
+      return `${d.model} via Melious · ${Number(d.input_chars).toLocaleString("en-US")} characters sent · input SHA-256 ${shortHash(String(d.input_sha256), 16)}`
+    case "ai.key_set":
+      return `Key ${d.key_hint}`
+    case "evidence.collected":
+      return `${d.final_url ?? d.requested_url ?? ""} · ${d.outcome} · signed by ${d.collector_id}${d.snapshot_of ? ` · snapshot of ${d.snapshot_of}` : ""}`
+    case "monitor.created":
+      return `${d.kind === "file" ? "File" : "Page"} ${d.url} every ${Math.round(Number(d.interval_seconds) / 60)} min`
+    case "monitor.alert":
+      return String(d.summary ?? d.outcome)
+    case "collector.paired":
+      return `${d.collector_name} (${d.collector_id}) at ${d.endpoint}`
+    case "collector.unpaired":
+      return `${d.collector_id} · ${d.remote}`
+    case "evidence.recaptured":
+      return `${d.final_url ?? ""} · new snapshot of ${d.snapshot_of ?? "an earlier capture"}`
     case "evidence.registered": {
       const a = (d.artifacts as { filename: string; sha256: string; client_hash_match?: boolean }[])?.[0]
       return a ? `${a.filename} · SHA-256 ${shortHash(a.sha256, 16)}${a.client_hash_match ? " · browser hash matched" : ""}` : null
@@ -124,12 +175,12 @@ export function CustodyTimeline({
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span className="text-sm font-medium">{actionLabel(e.action)}</span>
                 {showEvidence && e.exhibit_ref && e.evidence_id && (
-                  <Link href={`/evidence/${e.evidence_id}`} className="font-mono text-xs text-primary hover:underline">
+                  <Link href={`/evidence/${e.evidence_id}`} className="font-mono text-xs text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
                     {e.exhibit_ref}
                   </Link>
                 )}
                 {showCase && e.case_reference && e.case_id && !e.exhibit_ref && (
-                  <Link href={`/cases/${e.case_id}`} className="font-mono text-xs text-primary hover:underline">
+                  <Link href={`/cases/${e.case_id}`} className="font-mono text-xs text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
                     {e.case_reference}
                   </Link>
                 )}

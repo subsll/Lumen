@@ -1,0 +1,826 @@
+"use client"
+
+import "@xyflow/react/dist/style.css"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+import Link from "next/link"
+import {
+  Background,
+  BackgroundVariant,
+  BaseEdge,
+  ConnectionMode,
+  type Edge,
+  EdgeLabelRenderer,
+  type EdgeProps,
+  getBezierPath,
+  Handle,
+  type InternalNode,
+  MarkerType,
+  type Node,
+  type NodeProps,
+  Panel,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useEdgesState,
+  useInternalNode,
+  useNodesState,
+  useReactFlow,
+} from "@xyflow/react"
+import {
+  ArrowUpRightIcon,
+  AtSignIcon,
+  Building2Icon,
+  CircleDotIcon,
+  EyeIcon,
+  FileIcon,
+  GlobeIcon,
+  Loader2Icon,
+  MailIcon,
+  MapPinIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  type LucideIcon,
+  PhoneIcon,
+  PlusIcon,
+  LocateFixedIcon,
+  Trash2Icon,
+  UserIcon,
+  XIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from "lucide-react"
+import { toast } from "sonner"
+
+import { IntegrityBadge } from "@/components/badges"
+import { PlatformIcon } from "@/components/platform-icon"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Textarea } from "@/components/ui/textarea"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { get, send } from "@/lib/client"
+import { detectPlatform } from "@/lib/platforms"
+import type { CaseGraph, EntityKind, GraphLink, GraphNode } from "@/lib/types"
+import { cn } from "@/lib/utils"
+
+const ENTITY_KINDS: { value: EntityKind; label: string; icon: LucideIcon }[] = [
+  { value: "person", label: "Person", icon: UserIcon },
+  { value: "account", label: "Account", icon: AtSignIcon },
+  { value: "organization", label: "Organization", icon: Building2Icon },
+  { value: "domain", label: "Domain", icon: GlobeIcon },
+  { value: "email", label: "Email address", icon: MailIcon },
+  { value: "phone", label: "Phone number", icon: PhoneIcon },
+  { value: "location", label: "Location", icon: MapPinIcon },
+  { value: "other", label: "Other", icon: CircleDotIcon },
+]
+const entityKind = (k: string) => ENTITY_KINDS.find((e) => e.value === k) ?? ENTITY_KINDS[ENTITY_KINDS.length - 1]
+
+type GNode = Node<{ node: GraphNode }, "item">
+type GEdge = Edge<{ label: string }, "floating">
+type Selection = { type: "node" | "link"; id: string } | null
+
+function toFlowNode(n: GraphNode): GNode {
+  return { id: n.id, type: "item", position: { x: n.x, y: n.y }, data: { node: n } }
+}
+
+function toFlowEdge(l: GraphLink): GEdge {
+  return {
+    id: l.id,
+    source: l.source_id,
+    target: l.target_id,
+    type: "floating",
+    data: { label: l.label },
+    markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: "#8a8a8a" },
+  }
+}
+
+// ---- nodes ----
+
+function NodeIcon({ node }: { node: GraphNode }) {
+  if (node.kind === "evidence") {
+    const platform = node.evidence_kind === "web_capture" ? detectPlatform(node.source) : null
+    if (platform) return <PlatformIcon platform={platform} className="size-5" />
+    const Icon = node.evidence_kind === "web_capture" ? GlobeIcon : FileIcon
+    return <Icon className="size-5" />
+  }
+  const Icon = entityKind(node.kind).icon
+  return <Icon className="size-5" />
+}
+
+function ItemNode({ data, selected }: NodeProps<GNode>) {
+  const n = data.node
+  const subtitle = n.kind === "evidence" ? n.exhibit_ref : entityKind(n.kind).label
+  return (
+    <div
+      className={cn(
+        "flex w-64 items-center gap-3 rounded-xl border bg-card p-3 text-card-foreground shadow-xs transition-shadow",
+        selected ? "border-foreground shadow-md ring-1 ring-foreground" : "hover:shadow-sm",
+      )}
+    >
+      <Handle type="target" position={Position.Top} className="size-2.5! border-muted-foreground/60! bg-background!" />
+      <div
+        className={cn(
+          "flex size-10 shrink-0 items-center justify-center rounded-lg border",
+          n.kind === "evidence" ? "bg-muted/50" : "bg-foreground text-background",
+        )}
+      >
+        <NodeIcon node={n} />
+      </div>
+      <div className="min-w-0">
+        <div className="truncate text-sm font-medium">{n.label}</div>
+        <div className={cn("truncate text-xs text-muted-foreground", n.kind === "evidence" && "font-mono")}>{subtitle}</div>
+      </div>
+      <Handle type="source" position={Position.Bottom} className="size-2.5! border-muted-foreground/60! bg-background!" />
+    </div>
+  )
+}
+
+// ---- edges: drawn between the nearest sides of two nodes, wherever they are ----
+
+function center(n: InternalNode) {
+  const w = n.measured.width ?? 0
+  const h = n.measured.height ?? 0
+  return { x: n.internals.positionAbsolute.x + w / 2, y: n.internals.positionAbsolute.y + h / 2, w, h }
+}
+
+/** Where the line from a's centre to b's centre leaves a's box, and on which side. */
+function anchor(a: InternalNode, b: InternalNode): { x: number; y: number; pos: Position } {
+  const ca = center(a)
+  const cb = center(b)
+  const dx = cb.x - ca.x
+  const dy = cb.y - ca.y
+  if (Math.abs(dy) * ca.w > Math.abs(dx) * ca.h) {
+    return dy > 0 ? { x: ca.x, y: ca.y + ca.h / 2, pos: Position.Bottom } : { x: ca.x, y: ca.y - ca.h / 2, pos: Position.Top }
+  }
+  return dx > 0 ? { x: ca.x + ca.w / 2, y: ca.y, pos: Position.Right } : { x: ca.x - ca.w / 2, y: ca.y, pos: Position.Left }
+}
+
+function FloatingEdge({ id, source, target, markerEnd, data, selected }: EdgeProps<GEdge>) {
+  const s = useInternalNode(source)
+  const t = useInternalNode(target)
+  const { setNodes, setEdges } = useReactFlow()
+  if (!s || !t) return null
+  const a = anchor(s, t)
+  const b = anchor(t, s)
+  const [path, lx, ly] = getBezierPath({
+    sourceX: a.x,
+    sourceY: a.y,
+    sourcePosition: a.pos,
+    targetX: b.x,
+    targetY: b.y,
+    targetPosition: b.pos,
+  })
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={path}
+        markerEnd={markerEnd}
+        interactionWidth={20}
+        style={{ stroke: selected ? "var(--foreground)" : "var(--muted-foreground)", strokeWidth: selected ? 2 : 1.25 }}
+      />
+      {data?.label && (
+        <EdgeLabelRenderer>
+          <div
+            className={cn(
+              "nodrag nopan pointer-events-auto absolute max-w-48 cursor-pointer truncate rounded-full border bg-background px-2.5 py-0.5 text-xs shadow-xs",
+              selected && "border-foreground",
+            )}
+            style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }}
+            onClick={() => {
+              setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)))
+              setEdges((es) => es.map((e) => ({ ...e, selected: e.id === id })))
+            }}
+          >
+            {data.label}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  )
+}
+
+const nodeTypes = { item: ItemNode }
+const edgeTypes = { floating: FloatingEdge }
+
+// ---- side panel ----
+
+function NodeInspector({
+  node,
+  readOnly,
+  onSaved,
+  onRemove,
+  onClose,
+}: {
+  node: GraphNode
+  readOnly: boolean
+  onSaved: (n: GraphNode) => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const [kind, setKind] = useState(node.kind)
+  const [label, setLabel] = useState(node.label)
+  const [notes, setNotes] = useState(node.notes)
+  const [saving, setSaving] = useState(false)
+  const dirty = kind !== node.kind || label !== node.label || notes !== node.notes
+  const isEvidence = node.kind === "evidence"
+
+  async function save() {
+    setSaving(true)
+    try {
+      await send("PATCH", `/api/graph/nodes/${node.id}`, { kind, label, notes })
+      onSaved({ ...node, kind, label: label.trim(), notes: notes.trim() })
+      toast.success("Entity updated")
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <InspectorShell
+      eyebrow={isEvidence ? node.exhibit_ref : entityKind(node.kind).label}
+      title={isEvidence ? "Evidence" : "Entity"}
+      onClose={onClose}
+    >
+      <div className="flex items-center gap-3">
+        <div
+          className={cn(
+            "flex size-12 shrink-0 items-center justify-center rounded-xl border",
+            isEvidence ? "bg-muted/50" : "bg-foreground text-background",
+          )}
+        >
+          <NodeIcon node={{ ...node, kind }} />
+        </div>
+        <div className="min-w-0">
+          <div className="truncate font-semibold">{node.label}</div>
+          {isEvidence && node.source && <div className="truncate text-xs text-muted-foreground">{node.source}</div>}
+        </div>
+      </div>
+      <div className="border-dotted-rule" />
+      {isEvidence ? (
+        <div className="space-y-4 text-sm">
+          {node.integrity_status && <IntegrityBadge status={node.integrity_status} />}
+          <p className="text-muted-foreground">
+            The exhibit itself cannot be changed here. Draw links from this node to connect it to people, accounts and other exhibits.
+          </p>
+          <div className="flex flex-col gap-2">
+            <Button asChild>
+              <Link href={`/evidence/${node.evidence_id}`}>
+                Open exhibit <ArrowUpRightIcon />
+              </Link>
+            </Button>
+            {!readOnly && (
+              <Button variant="outline" onClick={onRemove}>
+                Remove from graph
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <FieldGroup className="gap-4">
+          <Field>
+            <FieldLabel>Type</FieldLabel>
+            <Select value={kind} onValueChange={(v) => setKind(v as EntityKind)} disabled={readOnly}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ENTITY_KINDS.map((k) => (
+                  <SelectItem key={k.value} value={k.value}>
+                    {k.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="entity-label">Name</FieldLabel>
+            <Input id="entity-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={200} disabled={readOnly} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="entity-notes">Notes</FieldLabel>
+            <Textarea id="entity-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} maxLength={4000} disabled={readOnly} />
+          </Field>
+          {!readOnly && (
+            <div className="flex items-center justify-between gap-2">
+              <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={onRemove}>
+                <Trash2Icon /> Delete
+              </Button>
+              <Button onClick={save} disabled={!dirty || !label.trim() || saving}>
+                {saving && <Loader2Icon className="animate-spin" />}
+                Save changes
+              </Button>
+            </div>
+          )}
+        </FieldGroup>
+      )}
+    </InspectorShell>
+  )
+}
+
+function LinkInspector({
+  link,
+  from,
+  to,
+  readOnly,
+  onSaved,
+  onRemove,
+  onClose,
+}: {
+  link: GraphLink
+  from?: GraphNode
+  to?: GraphNode
+  readOnly: boolean
+  onSaved: (label: string) => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const [label, setLabel] = useState(link.label)
+  const [saving, setSaving] = useState(false)
+
+  async function save() {
+    setSaving(true)
+    try {
+      await send("PATCH", `/api/graph/links/${link.id}`, { label })
+      onSaved(label.trim())
+      toast.success("Link updated")
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <InspectorShell eyebrow="Link" title="Relationship" onClose={onClose}>
+      <div className="space-y-2 text-sm">
+        <div className="truncate rounded-lg border px-3 py-2 font-medium">{from?.label ?? "—"}</div>
+        <div className="pl-3 text-xs text-muted-foreground">↓ {link.label || "linked to"}</div>
+        <div className="truncate rounded-lg border px-3 py-2 font-medium">{to?.label ?? "—"}</div>
+      </div>
+      <div className="border-dotted-rule" />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+      >
+        <FieldGroup className="gap-4">
+          <Field>
+            <FieldLabel htmlFor="link-label">Label</FieldLabel>
+            <Input
+              id="link-label"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="e.g. posted, owns, mentioned in"
+              maxLength={200}
+              disabled={readOnly}
+              autoFocus={!readOnly && !link.label}
+            />
+          </Field>
+          {!readOnly && (
+            <div className="flex items-center justify-between gap-2">
+              <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={onRemove}>
+                <Trash2Icon /> Delete
+              </Button>
+              <Button type="submit" disabled={label.trim() === link.label || saving}>
+                {saving && <Loader2Icon className="animate-spin" />}
+                Save label
+              </Button>
+            </div>
+          )}
+        </FieldGroup>
+      </form>
+    </InspectorShell>
+  )
+}
+
+function InspectorShell({
+  eyebrow,
+  title,
+  onClose,
+  children,
+}: {
+  eyebrow?: string
+  title: string
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <div className="absolute inset-y-3 right-3 z-10 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-5 overflow-y-auto rounded-2xl border bg-background p-5 shadow-lg">
+      <div className="flex items-center gap-2">
+        {eyebrow && <span className="truncate rounded-full border px-2.5 py-0.5 font-mono text-xs">{eyebrow}</span>}
+        <span className="text-sm font-semibold">{title}</span>
+        <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={onClose} aria-label="Close">
+          <XIcon />
+        </Button>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+// ---- add entity ----
+
+function AddEntityDialog({
+  kind,
+  onOpenChange,
+  onCreate,
+}: {
+  kind: EntityKind | null
+  onOpenChange: (open: boolean) => void
+  onCreate: (kind: EntityKind, label: string, notes: string) => Promise<void>
+}) {
+  const [label, setLabel] = useState("")
+  const [notes, setNotes] = useState("")
+  const [busy, setBusy] = useState(false)
+  const k = kind ? entityKind(kind) : null
+
+  return (
+    <Dialog
+      open={kind !== null}
+      onOpenChange={(o) => {
+        if (!o) {
+          setLabel("")
+          setNotes("")
+        }
+        onOpenChange(o)
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!kind || !label.trim()) return
+            setBusy(true)
+            try {
+              await onCreate(kind, label, notes)
+              setLabel("")
+              setNotes("")
+            } finally {
+              setBusy(false)
+            }
+          }}
+          className="grid gap-4"
+        >
+          <DialogHeader>
+            <DialogTitle>Add {k?.label.toLowerCase()}</DialogTitle>
+            <DialogDescription>Entities are your interpretation, not evidence. Adding one is recorded in the chain of custody.</DialogDescription>
+          </DialogHeader>
+          <FieldGroup className="gap-4">
+            <Field>
+              <FieldLabel htmlFor="new-entity-label">Name</FieldLabel>
+              <Input id="new-entity-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={200} autoFocus required />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-entity-notes">Notes</FieldLabel>
+              <Textarea id="new-entity-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={4000} />
+            </Field>
+          </FieldGroup>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button type="submit" disabled={!label.trim() || busy}>
+              {busy && <Loader2Icon className="animate-spin" />}
+              Add to graph
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ---- canvas ----
+
+function ToolbarButton({ label, onClick, children }: { label: string; onClick?: () => void; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="outline" size="icon" onClick={onClick} aria-label={label}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }) {
+  const flow = useReactFlow<GNode, GEdge>()
+  const [graph, setGraph] = useState<CaseGraph | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [nodes, setNodes, onNodesChange] = useNodesState<GNode>([])
+  const [edges, setEdges, onEdgesChange] = useEdgesState<GEdge>([])
+  const [adding, setAdding] = useState<EntityKind | null>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const g = await get<CaseGraph>(`/api/cases/${caseId}/graph`)
+      setGraph(g)
+      setNodes(g.nodes.filter((n) => !n.hidden).map(toFlowNode))
+      setEdges(g.links.map(toFlowEdge))
+      setError(null)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [caseId, setNodes, setEdges])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch of client-only data
+    load()
+  }, [load])
+
+  useEffect(() => {
+    if (!fullscreen) return
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFullscreen(false)
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [fullscreen])
+
+  const byId = useMemo(() => new Map(graph?.nodes.map((n) => [n.id, n])), [graph])
+  const hidden = useMemo(() => graph?.nodes.filter((n) => n.hidden) ?? [], [graph])
+  // The side panel follows React Flow's own selection: exactly one node or one link.
+  const selection: Selection = useMemo(() => {
+    const ns = nodes.filter((n) => n.selected)
+    const es = edges.filter((e) => e.selected)
+    if (ns.length === 1 && es.length === 0) return { type: "node", id: ns[0].id }
+    if (es.length === 1 && ns.length === 0) return { type: "link", id: es[0].id }
+    return null
+  }, [nodes, edges])
+  const selectedNode = selection?.type === "node" ? byId.get(selection.id) : undefined
+  const selectedLink = selection?.type === "link" ? graph?.links.find((l) => l.id === selection.id) : undefined
+
+  const fail = (e: unknown) => {
+    toast.error((e as Error).message)
+    load()
+  }
+
+  /** Free spot near the middle of what the investigator is looking at. */
+  function viewportCenter() {
+    const el = document.querySelector<HTMLElement>(`[data-graph="${caseId}"]`)
+    const r = el?.getBoundingClientRect()
+    const p = r ? flow.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 }) : { x: 0, y: 0 }
+    // Step each new node down and right so several additions do not stack exactly.
+    const step = (nodes.length % 5) * 24
+    return { x: Math.round(p.x - 128 + step), y: Math.round(p.y - 32 + step) }
+  }
+
+  async function createEntity(kind: EntityKind, label: string, notes: string) {
+    try {
+      const pos = viewportCenter()
+      const n = await send<GraphNode>("POST", `/api/cases/${caseId}/graph/nodes`, { kind, label, notes, ...pos })
+      setGraph((g) => g && { ...g, nodes: [...g.nodes, n] })
+      setNodes((ns) => [...ns.map((x) => ({ ...x, selected: false })), { ...toFlowNode(n), selected: true }])
+      setAdding(null)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  async function restore(n: GraphNode) {
+    try {
+      const pos = viewportCenter()
+      await send("PATCH", `/api/graph/nodes/${n.id}`, { hidden: false, ...pos })
+      const back = { ...n, hidden: false, ...pos }
+      setGraph((g) => g && { ...g, nodes: g.nodes.map((x) => (x.id === n.id ? back : x)) })
+      setNodes((ns) => [...ns, toFlowNode(back)])
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  async function removeNode(id: string) {
+    const n = byId.get(id)
+    if (!n) return
+    try {
+      await send("DELETE", `/api/graph/nodes/${id}`)
+      setGraph(
+        (g) =>
+          g && {
+            nodes: n.evidence_id ? g.nodes.map((x) => (x.id === id ? { ...x, hidden: true } : x)) : g.nodes.filter((x) => x.id !== id),
+            links: g.links.filter((l) => l.source_id !== id && l.target_id !== id),
+          },
+      )
+      setNodes((ns) => ns.filter((x) => x.id !== id))
+      setEdges((es) => es.filter((e) => e.source !== id && e.target !== id))
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  async function removeLink(id: string) {
+    try {
+      await send("DELETE", `/api/graph/links/${id}`)
+      setGraph((g) => g && { ...g, links: g.links.filter((l) => l.id !== id) })
+      setEdges((es) => es.filter((e) => e.id !== id))
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  if (error && !graph) {
+    return (
+      <div className="flex h-[620px] flex-col items-center justify-center gap-3 rounded-2xl border bg-muted/30 text-sm text-muted-foreground">
+        {error}
+        <Button variant="outline" onClick={load}>
+          Try again
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      data-graph={caseId}
+      className={cn(
+        "relative overflow-hidden rounded-2xl border bg-muted/30",
+        fullscreen ? "fixed inset-4 z-50 shadow-2xl" : "h-[620px]",
+      )}
+    >
+      {fullscreen && <div className="fixed inset-0 -z-10 bg-background/80 backdrop-blur-sm" />}
+      {!graph ? (
+        <div className="flex h-full items-center justify-center text-muted-foreground">
+          <Loader2Icon className="size-5 animate-spin" />
+        </div>
+      ) : (
+        <ReactFlow<GNode, GEdge>
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          connectionMode={ConnectionMode.Loose}
+          connectionRadius={40}
+          nodesDraggable={!readOnly}
+          nodesConnectable={!readOnly}
+          deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
+          fitView
+          fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
+          minZoom={0.2}
+          maxZoom={2}
+          onConnect={async (c) => {
+            if (!c.source || !c.target || c.source === c.target) return
+            try {
+              const l = await send<GraphLink>("POST", `/api/cases/${caseId}/graph/links`, { source_id: c.source, target_id: c.target, label: "" })
+              setGraph((g) => g && { ...g, links: [...g.links, l] })
+              setNodes((ns) => ns.map((x) => ({ ...x, selected: false })))
+              setEdges((es) => [...es.map((x) => ({ ...x, selected: false })), { ...toFlowEdge(l), selected: true }])
+            } catch (e) {
+              toast.error((e as Error).message)
+            }
+          }}
+          onNodeDragStop={async (_, __, moved) => {
+            try {
+              await send("PUT", `/api/cases/${caseId}/graph/layout`, moved.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y })))
+              const pos = new Map(moved.map((n) => [n.id, n.position]))
+              setGraph((g) => g && { ...g, nodes: g.nodes.map((n) => (pos.has(n.id) ? { ...n, ...pos.get(n.id)! } : n)) })
+            } catch (e) {
+              fail(e)
+            }
+          }}
+          onBeforeDelete={async ({ nodes: ns, edges: es }) => {
+            // Each removal is its own recorded action; let the API do them and update state from there.
+            for (const n of ns) await removeNode(n.id)
+            const gone = new Set(ns.map((n) => n.id))
+            for (const e of es) if (!gone.has(e.source) && !gone.has(e.target)) await removeLink(e.id)
+            return false
+          }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="var(--muted-foreground)" className="opacity-40" />
+
+          {nodes.length === 0 && (
+            <Panel position="top-center" className="mt-24! text-center text-sm text-muted-foreground">
+              Nothing on the graph yet. Add evidence to the case, or add a person, account or domain below.
+            </Panel>
+          )}
+
+          <Panel position="top-left" className="flex items-center gap-2 rounded-xl border bg-background/90 px-3 py-1.5 text-xs text-muted-foreground shadow-xs backdrop-blur">
+            {readOnly
+              ? "Archived case: the graph is read-only"
+              : "Drag from a dot to another node to link them. Select a link to label it."}
+          </Panel>
+
+          <Panel position="bottom-center" className="mb-4!">
+            <div className="flex items-center gap-1.5 rounded-2xl border bg-background p-1.5 shadow-lg">
+              {!readOnly && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button>
+                      <PlusIcon /> Add entity
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent side="top" align="start" className="w-52">
+                    <DropdownMenuLabel>Add to the graph</DropdownMenuLabel>
+                    {ENTITY_KINDS.map((k) => (
+                      <DropdownMenuItem key={k.value} onSelect={() => setAdding(k.value)}>
+                        <k.icon /> {k.label}
+                      </DropdownMenuItem>
+                    ))}
+                    {hidden.length > 0 && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel>Removed evidence</DropdownMenuLabel>
+                        {hidden.map((n) => (
+                          <DropdownMenuItem key={n.id} onSelect={() => restore(n)}>
+                            <EyeIcon />
+                            <span className="truncate">
+                              <span className="font-mono text-xs text-muted-foreground">{n.exhibit_ref}</span> {n.label}
+                            </span>
+                          </DropdownMenuItem>
+                        ))}
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <div className="mx-1 h-6 w-px bg-border" />
+              <ToolbarButton label="Zoom out" onClick={() => flow.zoomOut()}>
+                <ZoomOutIcon />
+              </ToolbarButton>
+              <ToolbarButton label="Zoom in" onClick={() => flow.zoomIn()}>
+                <ZoomInIcon />
+              </ToolbarButton>
+              <ToolbarButton label="Fit to screen" onClick={() => flow.fitView({ padding: 0.25, maxZoom: 1, duration: 300 })}>
+                <LocateFixedIcon />
+              </ToolbarButton>
+              <ToolbarButton label={fullscreen ? "Exit full screen" : "Full screen"} onClick={() => setFullscreen((f) => !f)}>
+                {fullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
+              </ToolbarButton>
+            </div>
+          </Panel>
+        </ReactFlow>
+      )}
+
+      {selectedNode && (
+        <NodeInspector
+          key={selectedNode.id}
+          node={selectedNode}
+          readOnly={readOnly}
+          onClose={() => {
+            setNodes((ns) => ns.map((x) => ({ ...x, selected: false })))
+          }}
+          onRemove={() => removeNode(selectedNode.id)}
+          onSaved={(n) => {
+            setGraph((g) => g && { ...g, nodes: g.nodes.map((x) => (x.id === n.id ? n : x)) })
+            setNodes((ns) => ns.map((x) => (x.id === n.id ? { ...x, data: { node: n } } : x)))
+          }}
+        />
+      )}
+      {selectedLink && (
+        <LinkInspector
+          key={selectedLink.id}
+          link={selectedLink}
+          from={byId.get(selectedLink.source_id)}
+          to={byId.get(selectedLink.target_id)}
+          readOnly={readOnly}
+          onClose={() => {
+            setEdges((es) => es.map((x) => ({ ...x, selected: false })))
+          }}
+          onRemove={() => removeLink(selectedLink.id)}
+          onSaved={(label) => {
+            setGraph((g) => g && { ...g, links: g.links.map((l) => (l.id === selectedLink.id ? { ...l, label } : l)) })
+            setEdges((es) => es.map((e) => (e.id === selectedLink.id ? { ...e, data: { label } } : e)))
+          }}
+        />
+      )}
+
+      <AddEntityDialog kind={adding} onOpenChange={(o) => !o && setAdding(null)} onCreate={createEntity} />
+    </div>
+  )
+}
+
+/** Link analysis for a case: its evidence plus the people, accounts and places the investigator connects it to. */
+export function EvidenceGraph({ caseId, readOnly = false }: { caseId: string; readOnly?: boolean }) {
+  return (
+    <ReactFlowProvider>
+      <GraphCanvas caseId={caseId} readOnly={readOnly} />
+    </ReactFlowProvider>
+  )
+}

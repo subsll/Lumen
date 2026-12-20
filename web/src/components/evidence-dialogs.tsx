@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { CameraIcon, FileIcon, GlobeIcon, Loader2Icon, ShieldCheckIcon, UploadIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
+import { PlatformHint } from "@/components/platform-icon"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -40,6 +41,7 @@ export function UploadEvidenceDialog({ caseId, disabled }: { caseId: string; dis
   const [files, setFiles] = useState<File[]>([])
   const [dragging, setDragging] = useState(false)
   const [stage, setStage] = useState<Stage | null>(null)
+  const [source, setSource] = useState("")
 
   const busy = stage !== null && stage.phase !== "done"
 
@@ -84,6 +86,7 @@ export function UploadEvidenceDialog({ caseId, disabled }: { caseId: string; dis
     }
     setStage(null)
     setFiles([])
+    setSource("")
     setOpen(false)
     router.refresh()
     if (files.length === 1 && last) router.push(`/evidence/${last.id}`)
@@ -157,7 +160,14 @@ export function UploadEvidenceDialog({ caseId, disabled }: { caseId: string; dis
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="ev-source">Source</FieldLabel>
-                <Input id="ev-source" name="source" placeholder="URL, platform, device, person…" />
+                <Input
+                  id="ev-source"
+                  name="source"
+                  placeholder="URL, platform, device, person…"
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                />
+                <PlatformHint value={source} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="ev-acquired">Acquired at (your local time)</FieldLabel>
@@ -215,6 +225,7 @@ export function CaptureDialog({ caseId, disabled }: { caseId: string; disabled?:
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [url, setUrl] = useState("")
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -228,6 +239,7 @@ export function CaptureDialog({ caseId, disabled }: { caseId: string; disabled?:
         tags: String(f.get("tags") ?? "").split(",").map((t) => t.trim()).filter(Boolean),
       })
       toast.success(`${ev.exhibit_ref} captured`, { description: ev.source })
+      setUrl("")
       setOpen(false)
       router.push(`/evidence/${ev.id}`)
       router.refresh()
@@ -259,8 +271,19 @@ export function CaptureDialog({ caseId, disabled }: { caseId: string; disabled?:
               <FieldLabel htmlFor="cap-url">URL</FieldLabel>
               <div className="relative">
                 <GlobeIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input id="cap-url" name="url" type="url" required placeholder="https://" className="pl-8" autoFocus />
+                <Input
+                  id="cap-url"
+                  name="url"
+                  type="url"
+                  required
+                  placeholder="https://"
+                  className="pl-8"
+                  autoFocus
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                />
               </div>
+              <PlatformHint value={url} />
             </Field>
             <Field>
               <FieldLabel htmlFor="cap-title">Title</FieldLabel>

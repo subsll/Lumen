@@ -24,8 +24,8 @@ export function IntegrityBadge({ status }: { status: IntegrityStatus }) {
       variant="outline"
       className={cn(
         "gap-1",
-        status === "verified" && "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-        status === "failed" && "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300",
+        status === "verified" && "border-transparent bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+        status === "failed" && "border-transparent bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
         status === "unverified" && "text-muted-foreground",
       )}
     >

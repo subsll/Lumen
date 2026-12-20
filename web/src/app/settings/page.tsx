@@ -2,11 +2,13 @@ import type { Metadata } from "next"
 import { KeyRoundIcon, LockIcon, NetworkIcon, ShieldCheckIcon } from "lucide-react"
 
 import { SettingsForm } from "@/components/actions"
+import { AiSettingsCard } from "@/components/ai-settings"
+import { CollectorCard } from "@/components/monitors"
 import { PageHeader } from "@/components/page-header"
 import { SecurityKeysCard } from "@/components/security-keys"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { api, vaultStatus } from "@/lib/api"
-import type { Settings } from "@/lib/types"
+import type { AiStatus, CollectorStatus, Settings } from "@/lib/types"
 
 export const metadata: Metadata = { title: "Settings" }
 
@@ -34,7 +36,12 @@ const SECURITY = [
 ]
 
 export default async function SettingsPage() {
-  const [settings, vault] = await Promise.all([api<Settings>("/api/settings"), vaultStatus()])
+  const [settings, vault, ai, collector] = await Promise.all([
+    api<Settings>("/api/settings"),
+    vaultStatus(),
+    api<AiStatus>("/api/ai"),
+    api<CollectorStatus>("/api/collector"),
+  ])
   return (
     <>
       <PageHeader title="Settings" description="Your identity on the chain of custody and how cases are numbered." />
@@ -66,6 +73,10 @@ export default async function SettingsPage() {
           </CardContent>
         </Card>
         {vault && <SecurityKeysCard status={vault} />}
+        <div id="collector" className="scroll-mt-6">
+          <CollectorCard status={collector} />
+        </div>
+        <AiSettingsCard key={`${ai.key_hint}-${ai.model}`} status={ai} />
       </div>
     </>
   )

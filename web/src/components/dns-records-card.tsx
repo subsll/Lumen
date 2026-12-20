@@ -185,7 +185,7 @@ export function DnsRecordsCard({ dns }: { dns: NonNullable<CaptureSummary["dns"]
         )}
 
         {filtered.length > VISIBLE && (
-          <button type="button" onClick={() => setExpanded((e) => !e)} className="px-6 text-sm text-primary hover:underline">
+          <button type="button" onClick={() => setExpanded((e) => !e)} className="px-6 text-sm text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground">
             {expanded ? "Show fewer" : `Show all ${filtered.length} records`}
           </button>
         )}

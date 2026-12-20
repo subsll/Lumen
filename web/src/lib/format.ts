@@ -36,11 +36,11 @@ export const STATUSES: { value: CaseStatus; label: string; description: string }
 ]
 
 export const STATUS_STYLE: Record<CaseStatus, string> = {
-  intake: "bg-slate-500/10 text-slate-700 dark:text-slate-300 border-slate-500/20",
-  active: "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20",
-  review: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
-  closed: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
-  archived: "bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-500/20",
+  intake: "bg-neutral-100 text-neutral-700 border-transparent dark:bg-neutral-800 dark:text-neutral-300",
+  active: "bg-emerald-100 text-emerald-800 border-transparent dark:bg-emerald-500/15 dark:text-emerald-300",
+  review: "bg-amber-100 text-amber-800 border-transparent dark:bg-amber-500/15 dark:text-amber-300",
+  closed: "bg-neutral-900 text-white border-transparent dark:bg-white dark:text-neutral-900",
+  archived: "bg-transparent text-neutral-500 border-neutral-300 dark:border-neutral-700 dark:text-neutral-400",
 }
 
 export const PRIORITY_STYLE: Record<Priority, string> = {
@@ -61,9 +61,25 @@ export const ACTION_LABEL: Record<string, string> = {
   "case.updated": "Case details updated",
   "case.status_changed": "Status changed",
   "case.note_added": "Note added",
+  "graph.entity_added": "Graph entity added",
+  "graph.entity_updated": "Graph entity updated",
+  "graph.entity_removed": "Graph entity removed",
+  "graph.link_added": "Graph link added",
+  "graph.link_updated": "Graph link relabelled",
+  "graph.link_removed": "Graph link removed",
   "case.exported": "Case exported",
   "evidence.registered": "Evidence registered",
   "evidence.captured": "Web page captured",
+  "evidence.recaptured": "Web page captured again",
+  "evidence.ai_summarized": "AI summary generated",
+  "ai.key_set": "Melious API key set",
+  "ai.key_removed": "Melious API key removed",
+  "evidence.collected": "Captured by collector",
+  "monitor.created": "Monitor created",
+  "monitor.updated": "Monitor changed",
+  "monitor.alert": "Monitor alert",
+  "collector.paired": "Collector paired",
+  "collector.unpaired": "Collector unpaired",
   "evidence.metadata_updated": "Evidence details updated",
   "evidence.integrity_verified": "Integrity verified",
   "evidence.integrity_failed": "Integrity check failed",
@@ -91,7 +107,8 @@ export function statusLabel(s: CaseStatus): string {
 
 export function roleLabel(role: string): string {
   return (
-    { original: "Original", screenshot: "Screenshot", html: "Rendered HTML", mhtml: "MHTML archive", dns: "DNS records", metadata: "Capture metadata" }[
+    { original: "Original", screenshot: "Screenshot", html: "Rendered HTML", mhtml: "MHTML archive", dns: "DNS records", metadata: "Capture metadata",
+      collection: "Collector record (signed)", extracted: "Extracted page data", embedded: "Embedded page data", http: "HTTP response" }[
       role
     ] ?? role
   )

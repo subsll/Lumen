@@ -1,10 +1,11 @@
 import Link from "next/link"
-import { ArrowRightIcon, FileStackIcon, FolderOpenIcon, HardDriveIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react"
+import { ArrowRightIcon, FileStackIcon, FolderOpenIcon, HardDriveIcon, ShieldAlertIcon } from "lucide-react"
 
 import { StatusBadge } from "@/components/badges"
 import { NewCaseDialog } from "@/components/case-dialogs"
 import { ChainVerifier } from "@/components/chain-verifier"
 import { CustodyTimeline } from "@/components/custody-timeline"
+import { IntegrityMeter } from "@/components/integrity-meter"
 import { LumenMark } from "@/components/logo"
 import { PageHeader } from "@/components/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -48,12 +49,6 @@ export default async function DashboardPage() {
     { label: "Open cases", value: open, hint: `${d.total_cases} total`, icon: FolderOpenIcon },
     { label: "Evidence items", value: d.total_evidence, hint: "across all cases", icon: FileStackIcon },
     { label: "Stored in vault", value: formatBytes(d.total_bytes), hint: "encrypted at rest", icon: HardDriveIcon },
-    {
-      label: "Integrity verified",
-      value: `${d.integrity.verified}/${d.total_evidence}`,
-      hint: d.integrity.failed ? `${d.integrity.failed} failed` : `${d.integrity.unverified} pending`,
-      icon: d.integrity.failed ? ShieldAlertIcon : ShieldCheckIcon,
-    },
   ]
 
   return (
@@ -85,6 +80,7 @@ export default async function DashboardPage() {
             <CardContent className="text-xs text-muted-foreground">{s.hint}</CardContent>
           </Card>
         ))}
+        <IntegrityMeter integrity={d.integrity} total={d.total_evidence} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
