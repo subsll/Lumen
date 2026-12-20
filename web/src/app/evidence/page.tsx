@@ -4,9 +4,8 @@ import { FileStackIcon } from "lucide-react"
 
 import { EvidenceTable } from "@/components/evidence-table"
 import { PageHeader } from "@/components/page-header"
-import { Pagination, readPage } from "@/components/pagination"
+import { readPage } from "@/components/pagination"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { api } from "@/lib/api"
 import type { Evidence, Paged } from "@/lib/types"
@@ -37,10 +36,7 @@ export default async function EvidenceIndex({ searchParams }: PageProps<"/eviden
           </EmptyContent>
         </Empty>
       ) : (
-        <Card className="py-0">
-          <EvidenceTable items={items} showCase />
-          <Pagination className="border-t px-4 py-3" total={data.total} page={page} size={size} pathname="/evidence" searchParams={sp} label="exhibits" />
-        </Card>
+        <EvidenceTable items={items} total={data.total} showCase paging={{ total: data.total, page, size, pathname: "/evidence", searchParams: sp }} />
       )}
     </>
   )

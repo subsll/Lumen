@@ -7,6 +7,7 @@ import { PriorityLabel, StatusBadge, TagList } from "@/components/badges"
 import { CaseProgress, EditCaseDialog } from "@/components/case-dialogs"
 import { CustodyTimeline } from "@/components/custody-timeline"
 import { CaptureDialog, UploadEvidenceDialog } from "@/components/evidence-dialogs"
+import { EvidenceGraph } from "@/components/evidence-graph"
 import { EvidenceTable } from "@/components/evidence-table"
 import { PageHeader } from "@/components/page-header"
 import { Pagination, readPage } from "@/components/pagination"
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: PageProps<"/cases/[id]">): Pr
 export default async function CasePage({ params, searchParams }: PageProps<"/cases/[id]">) {
   const { id } = await params
   const sp = await searchParams
-  const tab = typeof sp.tab === "string" && ["evidence", "timeline", "notes"].includes(sp.tab) ? sp.tab : "evidence"
+  const tab = typeof sp.tab === "string" && ["evidence", "graph", "timeline", "notes"].includes(sp.tab) ? sp.tab : "evidence"
   const ev = readPage(sp, "ep", "es", 25)
   const tl = readPage(sp, "tp", "ts", 50)
   const [c, evidencePage, eventPage, notes] = await Promise.all([
@@ -92,6 +93,7 @@ export default async function CasePage({ params, searchParams }: PageProps<"/cas
         <Tabs defaultValue={tab} className="min-w-0">
           <TabsList>
             <TabsTrigger value="evidence">Evidence ({evidencePage.total})</TabsTrigger>
+            <TabsTrigger value="graph">Graph</TabsTrigger>
             <TabsTrigger value="timeline">Custody timeline ({eventPage.total})</TabsTrigger>
             <TabsTrigger value="notes">Notes ({notes.length})</TabsTrigger>
           </TabsList>
@@ -113,22 +115,23 @@ export default async function CasePage({ params, searchParams }: PageProps<"/cas
                 )}
               </Empty>
             ) : (
-              <Card className="py-0">
-                <EvidenceTable items={evidence} />
-                <Pagination
-                  className="border-t px-4 py-3"
-                  total={evidencePage.total}
-                  page={ev.page}
-                  size={ev.size}
-                  pathname={pathname}
-                  searchParams={sp}
-                  pageParam="ep"
-                  sizeParam="es"
-                  extra={{ tab: "evidence" }}
-                  label="exhibits"
-                />
-              </Card>
+              <EvidenceTable
+                items={evidence}
+                total={evidencePage.total}
+                paging={{
+                  total: evidencePage.total,
+                  page: ev.page,
+                  size: ev.size,
+                  pathname,
+                  searchParams: { ...sp, tab: "evidence" },
+                  pageParam: "ep",
+                  sizeParam: "es",
+                }}
+              />
             )}
+          </TabsContent>
+          <TabsContent value="graph" className="mt-2">
+            <EvidenceGraph caseId={c.id} readOnly={c.status === "archived"} />
           </TabsContent>
           <TabsContent value="timeline" className="mt-2">
             <Card>
