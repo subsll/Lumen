@@ -1,0 +1,82 @@
+# Lumen Collector – runs monitors around the clock on a server.
+#
+# Deploy on the machine whose IP address should be used for checks (a home or
+# office mini PC, or a VPS), then pair it from Lumen under Settings → Collector:
+#
+#   docker compose -f collector.yml up -d --build
+#   docker compose -f collector.yml exec collector lumen-collector pairing-code
+#
+# The collector never holds readable evidence: captures are sealed for the
+# paired Lumen and deleted once Lumen has stored them in its vault.
+#
+# Network layout:
+#
+#   Lumen ──mTLS──► collector :9443 ──► capture (Chrome) ──► internet
+#                        └──► db (internal, no internet)
+#
+# Options (environment or .env next to this file):
+#   COLLECTOR_BIND      address to publish on (default 0.0.0.0; use a WireGuard/
+#                       Tailscale address to keep the port off the internet)
+#   COLLECTOR_PORT      published port (default 9443)
+#   COLLECTOR_NAME      name shown in Lumen (default "Lumen Collector")
+#   COLLECTOR_PROXY     proxy for all checks, e.g. socks5://host:1080 or http://user:pass@host:3128
+#   COLLECTOR_DB_PASSWORD
+
+name: lumen-collector
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+
+services:
+  collector:
+    <<: *hardening
+    build: { context: ./backend, target: collector }
+    read_only: true
+    ports:
+      - "${COLLECTOR_BIND:-0.0.0.0}:${COLLECTOR_PORT:-9443}:9443"
+    environment:
+      DATABASE_URL: postgres://collector:${COLLECTOR_DB_PASSWORD:-collector}@db:5432/collector
+      CAPTURE_URL: http://capture:9100
+      COLLECTOR_NAME: ${COLLECTOR_NAME:-Lumen Collector}
+      COLLECTOR_PROXY: ${COLLECTOR_PROXY:-}
+    depends_on:
+      db: { condition: service_healthy }
+      capture: { condition: service_started }
+    networks: [edge, data, capture]
+
+  capture:
+    <<: *hardening
+    build: { context: ./backend, target: capture }
+    init: true
+    shm_size: 1gb
+    tmpfs: ["/tmp"]
+    environment:
+      CAPTURE_USER_AGENT: ${CAPTURE_USER_AGENT:-}
+      CAPTURE_PROXY: ${COLLECTOR_PROXY:-}
+    networks: [capture]
+
+  db:
+    restart: unless-stopped
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: collector
+      POSTGRES_DB: collector
+      POSTGRES_PASSWORD: ${COLLECTOR_DB_PASSWORD:-collector}
+    volumes:
+      - collector-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U collector -d collector"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+networks:
+  edge: {}
+  capture: {}
+  data: { internal: true }
+
+volumes:
+  collector-db:

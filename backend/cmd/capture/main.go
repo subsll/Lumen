@@ -181,6 +181,10 @@ func capture(parent context.Context, u *url.URL) (*captureResult, error) {
 	if ua := os.Getenv("CAPTURE_USER_AGENT"); ua != "" {
 		opts = append(opts, chromedp.UserAgent(ua))
 	}
+	// Route the browser through a proxy (e.g. socks5://host:1080) when set.
+	if p := os.Getenv("CAPTURE_PROXY"); p != "" {
+		opts = append(opts, chromedp.ProxyServer(p))
+	}
 
 	// Detach from the request context so a client disconnect cannot leave a
 	// half-written capture, but bound the total time.

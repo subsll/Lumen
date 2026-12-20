@@ -32,31 +32,35 @@ type Artifact struct {
 }
 
 type Evidence struct {
-	ID                string          `json:"id"`
-	CaseID            string          `json:"case_id"`
-	CaseReference     string          `json:"case_reference"`
-	CaseTitle         string          `json:"case_title"`
-	Number            int             `json:"number"`
-	ExhibitRef        string          `json:"exhibit_ref"`
-	Kind              string          `json:"kind"`
-	Title             string          `json:"title"`
-	Description       string          `json:"description"`
-	Source            string          `json:"source"`
-	AcquisitionMethod string          `json:"acquisition_method"`
-	AcquiredAt        time.Time       `json:"acquired_at"`
-	Location          string          `json:"location"`
-	Tags              []string        `json:"tags"`
-	IntegrityStatus   string          `json:"integrity_status"`
-	LastVerifiedAt    *time.Time      `json:"last_verified_at"`
-	CreatedAt         time.Time       `json:"created_at"`
-	TotalBytes        int64           `json:"total_bytes"`
-	PrimarySHA256     string          `json:"primary_sha256"`
-	PrimaryMime       string          `json:"primary_mime"`
-	PrimaryArtifactID *string         `json:"primary_artifact_id"`
-	ArtifactCount     int             `json:"artifact_count"`
-	Artifacts         []Artifact      `json:"artifacts,omitempty"`
-	Capture           json.RawMessage `json:"capture,omitempty"`
-	FileMetadata      []FileMetadata  `json:"file_metadata,omitempty"`
+	ID                string     `json:"id"`
+	CaseID            string     `json:"case_id"`
+	CaseReference     string     `json:"case_reference"`
+	CaseTitle         string     `json:"case_title"`
+	Number            int        `json:"number"`
+	ExhibitRef        string     `json:"exhibit_ref"`
+	Kind              string     `json:"kind"`
+	Title             string     `json:"title"`
+	Description       string     `json:"description"`
+	Source            string     `json:"source"`
+	AcquisitionMethod string     `json:"acquisition_method"`
+	AcquiredAt        time.Time  `json:"acquired_at"`
+	Location          string     `json:"location"`
+	Tags              []string   `json:"tags"`
+	IntegrityStatus   string     `json:"integrity_status"`
+	LastVerifiedAt    *time.Time `json:"last_verified_at"`
+	CreatedAt         time.Time  `json:"created_at"`
+	TotalBytes        int64      `json:"total_bytes"`
+	PrimarySHA256     string     `json:"primary_sha256"`
+	PrimaryMime       string     `json:"primary_mime"`
+	PrimaryArtifactID *string    `json:"primary_artifact_id"`
+	ArtifactCount     int        `json:"artifact_count"`
+	// SnapshotOf is the first capture of the series this re-capture belongs to.
+	SnapshotOf *string `json:"snapshot_of"`
+	// SnapshotCount is the number of captures in the series (1 for anything else).
+	SnapshotCount int             `json:"snapshot_count"`
+	Artifacts     []Artifact      `json:"artifacts,omitempty"`
+	Capture       json.RawMessage `json:"capture,omitempty"`
+	FileMetadata  []FileMetadata  `json:"file_metadata,omitempty"`
 }
 
 func exhibitRef(caseRef string, n int) string { return fmt.Sprintf("%s-E%03d", caseRef, n) }
@@ -67,7 +71,9 @@ const evidenceSelect = `SELECT e.id, e.case_id, c.reference, c.title, e.number, 
 	e.last_verified_at, e.created_at,
 	COALESCE((SELECT sum(size_bytes) FROM artifacts a WHERE a.evidence_id = e.id), 0),
 	COALESCE(p.sha256, ''), COALESCE(p.mime_type, ''), p.id,
-	(SELECT count(*) FROM artifacts a WHERE a.evidence_id = e.id)
+	(SELECT count(*) FROM artifacts a WHERE a.evidence_id = e.id),
+	e.snapshot_of,
+	(SELECT count(*) FROM evidence sn WHERE sn.id = COALESCE(e.snapshot_of, e.id) OR sn.snapshot_of = COALESCE(e.snapshot_of, e.id))
 	FROM evidence e
 	JOIN cases c ON c.id = e.case_id
 	LEFT JOIN LATERAL (
@@ -80,7 +86,7 @@ func scanEvidence(row pgx.Row) (Evidence, error) {
 	err := row.Scan(&e.ID, &e.CaseID, &e.CaseReference, &e.CaseTitle, &e.Number, &e.Kind, &e.Title, &e.Description,
 		&e.Source, &e.AcquisitionMethod, &e.AcquiredAt, &e.Location, &e.Tags, &e.IntegrityStatus,
 		&e.LastVerifiedAt, &e.CreatedAt, &e.TotalBytes, &e.PrimarySHA256, &e.PrimaryMime, &e.PrimaryArtifactID,
-		&e.ArtifactCount)
+		&e.ArtifactCount, &e.SnapshotOf, &e.SnapshotCount)
 	e.ExhibitRef = exhibitRef(e.CaseReference, e.Number)
 	return e, err
 }
@@ -158,6 +164,7 @@ type newEvidence struct {
 	Location          string
 	Tags              []string
 	Capture           json.RawMessage
+	SnapshotOf        string
 }
 
 type newArtifact struct {
@@ -191,9 +198,9 @@ func (s *Server) insertEvidence(ctx context.Context, tx pgx.Tx, ev newEvidence, 
 		capture = string(ev.Capture)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO evidence (id, case_id, number, kind, title, description, source,
-		acquisition_method, acquired_at, location, tags, capture) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)`,
+		acquisition_method, acquired_at, location, tags, capture, snapshot_of) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13)`,
 		id, ev.CaseID, n, ev.Kind, ev.Title, ev.Description, ev.Source, ev.AcquisitionMethod,
-		ev.AcquiredAt, ev.Location, cleanTags(ev.Tags), capture); err != nil {
+		ev.AcquiredAt, ev.Location, cleanTags(ev.Tags), capture, strPtr(ev.SnapshotOf)); err != nil {
 		return "", "", err
 	}
 	for _, a := range arts {

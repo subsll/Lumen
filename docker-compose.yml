@@ -56,6 +56,8 @@ services:
       VERIFY_INTERVAL: ${VERIFY_INTERVAL:-24h}
       LUMEN_IDLE_TIMEOUT: ${LUMEN_IDLE_TIMEOUT:-15m}
       LUMEN_ALLOWED_HOSTS: ${LUMEN_ALLOWED_HOSTS:-localhost,127.0.0.1,api}
+      # AI summaries call Melious; override only to point at a test server.
+      MELIOUS_BASE_URL: ${MELIOUS_BASE_URL:-https://api.melious.ai/v1}
     depends_on:
       db: { condition: service_healthy }
       vault: { condition: service_started }

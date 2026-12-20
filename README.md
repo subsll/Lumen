@@ -81,6 +81,36 @@ while the vault is locked (they resume on the next unlock). The database (case t
 custody log) is not encrypted by the vault, but it is not served while locked. To protect it at
 rest too, keep Docker's data on an encrypted disk (FileVault, BitLocker or LUKS).
 
+## Monitors and the collector
+
+Monitors watch web pages and file URLs for changes, removal and return. They run on a
+**Lumen Collector**: a small server you deploy, so checks come from its IP address (not yours)
+and keep running while your computer is off.
+
+```bash
+# on the server (a home/office mini PC gives a residential IP; a VPS works too)
+docker compose -f collector.yml up -d --build
+docker compose -f collector.yml exec collector lumen-collector pairing-code
+```
+
+Then in Lumen: **Settings → Collector**, enter `https://<server>:9443` and the code.
+
+- **Pairing.** The one-time code authenticates both sides (HMAC over their keys), then they talk
+  mutual TLS with pinned certificates. Put the port behind WireGuard/Tailscale with
+  `COLLECTOR_BIND` to keep it off the internet.
+- **Evidence stays local.** The collector seals each capture for your Lumen (X25519 + AES-256-GCM)
+  and signs every check (Ed25519) when it is made. Lumen verifies the signature and hashes, stores
+  the capture in the vault, then the collector deletes it.
+- **What is captured.** The first check, and every change, removal or return, as the next capture in
+  the exhibit's series, with the collector's signed record (`collection.json`), extracted page data
+  (meta tags, JSON-LD) and embedded page data (`__NEXT_DATA__` and similar).
+- **Change detection.** Visible text is compared after removing relative times and clock times;
+  optionally only part of the page (`main, #content`) and with extra ignore patterns. A 404 is
+  confirmed twice before a page counts as removed; login walls, bot checks and rate limits count as
+  inconclusive, never as removed.
+- **Alerts** are in-app only (sidebar badge, Monitors inbox, optional browser notification).
+- `COLLECTOR_PROXY` routes all checks through a SOCKS or HTTP proxy.
+
 ## Architecture
 
 ```

@@ -125,7 +125,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-var settingKeys = map[string]bool{"investigator_name": true, "organization": true, "case_prefix": true}
+var settingKeys = map[string]bool{"investigator_name": true, "organization": true, "case_prefix": true, "ai_model": true}
 var prefixRe = regexp.MustCompile(`^[A-Z0-9]{2,8}$`)
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {

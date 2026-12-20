@@ -69,6 +69,7 @@ func main() {
 	}
 	s.Lock = api.NewLock(idle)
 	go s.RunIdleLock(ctx)
+	go s.RunCollectorSync(ctx)
 	go func() {
 		t := time.NewTicker(min(interval, time.Hour))
 		defer t.Stop()

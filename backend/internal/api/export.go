@@ -56,11 +56,17 @@ func actionLabel(a string) string {
 		"case.opened": "Case opened", "case.updated": "Case details updated",
 		"case.status_changed": "Case status changed", "case.note_added": "Note added",
 		"case.exported": "Case exported", "evidence.registered": "Evidence registered",
-		"evidence.captured": "Web page captured", "evidence.metadata_updated": "Evidence details updated",
+		"evidence.captured": "Web page captured", "evidence.recaptured": "Web page captured again", "evidence.ai_summarized": "AI summary generated",
+		"evidence.collected": "Captured by collector", "monitor.created": "Monitor created", "monitor.updated": "Monitor changed",
+		"monitor.alert": "Monitor alert", "collector.paired": "Collector paired", "collector.unpaired": "Collector unpaired",
+		"ai.key_set": "Melious API key set", "ai.key_removed": "Melious API key removed", "evidence.metadata_updated": "Evidence details updated",
 		"evidence.integrity_verified": "Integrity verified", "evidence.integrity_failed": "Integrity check FAILED",
 		"evidence.upload_rejected": "Upload rejected (hash mismatch)",
 		"artifact.viewed":          "Artifact viewed", "artifact.downloaded": "Artifact downloaded",
 		"artifact.metadata_extracted": "File metadata extracted",
+		"graph.entity_added":          "Graph entity added", "graph.entity_updated": "Graph entity updated",
+		"graph.entity_removed": "Graph entity removed", "graph.link_added": "Graph link added",
+		"graph.link_updated": "Graph link relabelled", "graph.link_removed": "Graph link removed",
 	}
 	if l, ok := labels[a]; ok {
 		return l
