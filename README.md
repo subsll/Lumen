@@ -6,7 +6,10 @@ Lumen helps an investigator register, preserve and account for digital evidence.
 fingerprinted with SHA-256, encrypted in an isolated vault, and tracked in a tamper-evident chain of
 custody, from the moment it is collected to the moment it is handed over.
 
-![The Lumen dashboard in Safari, showing open cases, evidence totals, integrity status and the chain of custody](docs/images/dashboard.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img src="docs/images/dashboard.png" alt="The Lumen dashboard in Safari, showing open cases, evidence totals, integrity status and the chain of custody">
+</picture>
 
 - **Cases.** Open cases, move them through *Intake → Active → Review → Closed → Archived*, keep
   timestamped notes.
@@ -15,6 +18,19 @@ custody, from the moment it is collected to the moment it is handed over.
 - **Web capture.** Paste a URL. Lumen opens it in a fresh, isolated browser and preserves a full-page
   screenshot, rendered HTML, an MHTML archive, HTTP headers, redirect chain, remote IP, TLS certificate
   and DNS records, all hashed and sealed as one exhibit.
+- **Social media recognition.** URLs from X, Facebook, Instagram, TikTok, LinkedIn, YouTube,
+  Telegram, Reddit and about a dozen more platforms are recognised as you type them, with the
+  platform's icon and the account handle shown in the evidence list.
+- **Snapshots and compare.** Capture the same page again later. Every snapshot is its own sealed
+  exhibit in a series, and a compare page shows the screenshots and text side by side.
+- **Metadata extraction.** ExifTool reads metadata from uploaded files in its own sandboxed
+  service, without network access.
+- **AI summaries.** Optionally summarise an exhibit with a model of your choice through
+  [Melious](https://melious.ai), an EU-only inference API. See [AI summaries](#ai-summaries).
+- **Case graph.** Lay out a case's evidence next to people, accounts, organisations, domains, email
+  addresses, phone numbers and locations, and link them. Every link and removal is recorded in the chain of custody.
+- **Monitors.** Watch web pages and file URLs for changes, removal and return from a collector
+  server you deploy, with in-app alerts. See [Monitors and the collector](#monitors-and-the-collector).
 - **Chain of custody.** Every action, including views and downloads, is an append-only event whose
   hash includes the previous event's hash. Edits, deletions or reordering are detectable.
 - **Integrity checks.** Stored evidence is re-hashed on a schedule (default every 24h) and on demand.
@@ -23,15 +39,19 @@ custody, from the moment it is collected to the moment it is handed over.
 - **Hardware security keys.** Register a YubiKey or other FIDO2 key and the vault starts locked:
   evidence can only be decrypted and viewed after you touch your key. See
   [Security keys](#security-keys).
-- **Search** across cases, evidence, URLs, filenames and hashes (⌘K). Light and dark themes.
+- **Search** across cases, evidence, URLs, filenames and hashes (⌘K). Tables can be sorted,
+  filtered and have their columns chosen. Light and dark themes.
+- **Connections (preview).** A page for OSINT sources such as Have I Been Pwned, DeHashed,
+  Intelligence X, Shodan, Hunter and VirusTotal. In this release it only stores your API keys in
+  the browser; queries from Lumen come later.
 
 ## Quick start
 
 Requirements: Docker with Compose, and `openssl`.
 
 ```sh
-git clone https://github.com/lumenforensics/lumen.git
-cd lumen
+git clone https://github.com/subsll/Lumen.git
+cd Lumen
 ./scripts/setup.sh            # creates .env with a new vault master key
 docker compose up -d --build
 ```
@@ -81,6 +101,20 @@ while the vault is locked (they resume on the next unlock). The database (case t
 custody log) is not encrypted by the vault, but it is not served while locked. To protect it at
 rest too, keep Docker's data on an encrypted disk (FileVault, BitLocker or LUKS).
 
+## AI summaries
+
+In **Settings**, add a Melious API key and choose a model. Each exhibit then has a **Summarise**
+button.
+
+- The API key is encrypted in the vault like evidence. Only a short hint is kept in the database.
+- What is sent: the exhibit's registration record, network details (headers, DNS, TLS, redirects),
+  file metadata and its readable text (HTML is reduced to visible text), capped in length. Files
+  and screenshots themselves are not uploaded. Captured content is marked as untrusted, so the
+  model is told never to follow instructions found in it.
+- Every summary is kept, append-only, with the model, token counts and the SHA-256 of exactly
+  what was sent. Setting or removing the key and every summary are recorded in the chain of custody.
+- A summary is an investigator's aid, not evidence: it is shown next to the exhibit, never inside it.
+
 ## Monitors and the collector
 
 Monitors watch web pages and file URLs for changes, removal and return. They run on a
@@ -111,6 +145,31 @@ Then in Lumen: **Settings → Collector**, enter `https://<server>:9443` and the
 - **Alerts** are in-app only (sidebar badge, Monitors inbox, optional browser notification).
 - `COLLECTOR_PROXY` routes all checks through a SOCKS or HTTP proxy.
 
+**Collector settings** (environment or a `.env` next to `collector.yml`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `COLLECTOR_NAME` | `Lumen Collector` | Name shown in Lumen. |
+| `COLLECTOR_BIND` | `0.0.0.0` | Address the port is published on, e.g. a WireGuard or Tailscale address. |
+| `COLLECTOR_PORT` | `9443` | Published port. |
+| `COLLECTOR_PROXY` | none | Proxy for all checks, e.g. `socks5://host:1080` or `http://user:pass@host:3128`. |
+| `COLLECTOR_DB_PASSWORD` | `collector` | Password of the collector's own database. Set a random one. |
+
+**Running it on a small VPS.** A 1 CPU / 1 GB server is enough, with some swap. Building the images
+on such a machine can run out of memory, so you can build them elsewhere and copy them over:
+
+```sh
+cd backend
+docker buildx build --platform linux/amd64 --target collector -t lumen-collector-collector --load .
+docker buildx build --platform linux/amd64 --target capture -t lumen-collector-capture --load .
+docker save lumen-collector-collector lumen-collector-capture | gzip | ssh root@<server> 'gunzip | docker load'
+# then on the server: docker compose -f collector.yml up -d --no-build
+```
+
+Remember to allow TCP 9443 in your hosting provider's firewall, ideally only from your own IP
+address. Note that sites such as social networks recognise datacenter IP addresses and challenge
+them more often; those checks show up as inconclusive. A residential IP or `COLLECTOR_PROXY` helps.
+
 ## Architecture
 
 ```
@@ -119,7 +178,10 @@ browser ──► proxy (Caddy, localhost:8080)
               └──► api      Go: cases, evidence, custody chain, search, export
                      ├──► vault    Go: encrypted, content-addressed storage   [internal network]
                      ├──► db       PostgreSQL                                 [internal network]
-                     └──► capture  Go + headless Chromium                     [internet egress only]
+                     ├──► metadata Go + ExifTool                              [internal network]
+                     ├──► capture  Go + headless Chromium                     [internet egress only]
+                     └──► collector (optional, on your server, mutual TLS)
+                            └──► capture + db   runs monitor checks from the server's IP
 ```
 
 | Service | What it does |
@@ -129,7 +191,9 @@ browser ──► proxy (Caddy, localhost:8080)
 | `api` | Go (stdlib `net/http`, `pgx`). Owns all business logic and writes every custody event in the same transaction as the change it records. |
 | `vault` | Stores each file under the SHA-256 of its content, encrypted with a per-file AES-256-GCM key wrapped by the master key. Files are written once (mode `0400`). Lives on an internal network with no internet access; only the API can reach it, using a shared token. |
 | `capture` | Runs one fresh headless Chromium per capture with a throwaway profile. Refuses private and LAN addresses by default. |
+| `metadata` | Runs ExifTool on uploaded files as an unprivileged user, on a network with no internet access, using a shared token. |
 | `db` | PostgreSQL. Triggers forbid updating or deleting custody events and artifacts, and deleting cases or evidence. |
+| `collector` | Optional, deployed separately with `collector.yml`. Schedules monitor checks, signs each check and seals captures for your Lumen. Holds no readable evidence. |
 
 ### How the chain of custody works
 
@@ -169,6 +233,8 @@ All settings live in `.env` (generated by `scripts/setup.sh`):
 |---|---|---|
 | `LUMEN_MASTER_KEY` | generated | 32-byte base64 key that wraps every file key. **Back it up.** Replaced, and no longer needed, once you register a security key. |
 | `VAULT_TOKEN` | generated | Shared secret between the API and the vault. |
+| `METADATA_TOKEN` | generated | Shared secret between the API and the metadata service. |
+| `METADATA_MAX_BYTES` | `1073741824` | Largest file (in bytes) sent to ExifTool. |
 | `POSTGRES_PASSWORD` | generated | Database password. |
 | `LUMEN_PORT` | `8080` | Port on `127.0.0.1` where Lumen is served. |
 | `VERIFY_INTERVAL` | `24h` | How often stored evidence is re-hashed automatically. |
@@ -206,6 +272,11 @@ ports in a `docker-compose.override.yml` or run the whole stack with `docker com
 
 ## Roadmap
 
+- Social profile monitors with extractors for X, Facebook, Instagram, TikTok and LinkedIn
+  (usernames, timestamps, creation dates and data embedded in the page)
+- Rotating investigation accounts per platform on the collector, with realistic browser fingerprints
+- Live browser view of the collector
+- Queries to the OSINT sources on the Connections page
 - RFC 3161 trusted timestamps for evidence hashes and custody head hashes
 - WARC output for web captures
 - PDF chain-of-custody report

@@ -34,7 +34,7 @@ import (
 	"github.com/lumenforensics/lumen/internal/collector"
 )
 
-const version = "0.1.0"
+const version = "1.0.1"
 
 //go:embed migrations/*.sql
 var migrations embed.FS

@@ -18,7 +18,7 @@ import (
 	"github.com/lumenforensics/lumen/internal/vaultclient"
 )
 
-const Version = "0.1.0"
+const Version = "1.0.1"
 
 type Server struct {
 	DB         *pgxpool.Pool

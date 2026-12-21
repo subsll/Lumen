@@ -28,7 +28,7 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-const version = "0.1.0"
+const version = "1.0.1"
 
 type captureRequest struct {
 	URL string `json:"url"`
