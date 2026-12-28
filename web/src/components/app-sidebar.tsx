@@ -81,9 +81,9 @@ export function AppSidebar({
 
   return (
     <Sidebar collapsible="icon">
-      {/* Same 56px height as the top bar so the two read as one line. */}
+      {/* Same 56px height as the top bar so the two read as one line. The logo is inset to line up with the nav icons. */}
       <SidebarHeader className="h-14 flex-row items-center gap-1 px-3 py-0 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:pt-4">
-        <Link href="/" aria-label="Lumen home" className="flex min-w-0 flex-1 items-center rounded-md group-data-[collapsible=icon]:justify-center">
+        <Link href="/" aria-label="Lumen home" className="flex min-w-0 flex-1 items-center rounded-md pl-1.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:pl-0">
           <LumenMark className="size-6 shrink-0" />
         </Link>
         <div className="flex items-center group-data-[collapsible=icon]:flex-col">
