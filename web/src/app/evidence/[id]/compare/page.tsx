@@ -85,7 +85,7 @@ export default async function ComparePage({ params, searchParams }: PageProps<"/
         description={
           items.length < 2
             ? "This page has only been captured once. Capture it again from the exhibit page to compare."
-            : `${items.length} snapshots of ${items[0].capture?.requested_url || items[0].source}. Pick any two.`
+            : `${items.length} snapshots of ${items[0].capture?.requested_url || items[0].url}. Pick any two.`
         }
       />
 

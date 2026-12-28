@@ -15,6 +15,10 @@ custody, from the moment it is collected to the moment it is handed over.
   timestamped notes.
 - **Evidence registration.** Upload any file. It is hashed in your browser, hashed again by the vault,
   and only registered if both SHA-256 values match. SHA-1 and MD5 are recorded for legacy tools.
+- **Collection plan.** Every exhibit records what a collection plan asks for: ID, task, source, date,
+  URL, key info, tags and a rating. Ratings use the Admiralty code: source reliability (A–F) and
+  information credibility (1–6), e.g. *B2*. The fields can be edited later, with the previous values
+  kept in the chain of custody, and they are included in search, CSV and case exports.
 - **Web capture.** Paste a URL. Lumen opens it in a fresh, isolated browser and preserves a full-page
   screenshot, rendered HTML, an MHTML archive, HTTP headers, redirect chain, remote IP, TLS certificate
   and DNS records, all hashed and sealed as one exhibit.

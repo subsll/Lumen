@@ -40,7 +40,18 @@ export interface Evidence {
   kind: "file" | "web_capture"
   title: string
   description: string
+  /** Collection plan task this exhibit answers. */
+  task: string
+  /** Who or what the information came from. Older exhibits may hold the address here. */
   source: string
+  url: string
+  key_info: string
+  /** Admiralty code, A–F, or "" when not rated. */
+  source_reliability: string
+  /** Admiralty code, 1–6, or "" when not rated. */
+  info_credibility: string
+  /** Both halves together, e.g. "B2", or "" when not rated. */
+  rating: string
   acquisition_method: string
   acquired_at: string
   location: string

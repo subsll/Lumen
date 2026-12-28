@@ -353,7 +353,7 @@ func (s *Server) summaryInput(ctx context.Context, e Evidence) (string, []map[st
 	var b strings.Builder
 	used := []map[string]any{}
 	fmt.Fprintf(&b, "<evidence>\nExhibit: %s\nCase: %s · %s\nKind: %s\nTitle: %s\n", e.ExhibitRef, e.CaseReference, e.CaseTitle, e.Kind, e.Title)
-	for _, f := range [][2]string{{"Description", e.Description}, {"Source", e.Source}, {"Acquisition method", e.AcquisitionMethod},
+	for _, f := range [][2]string{{"Description", e.Description}, {"Source", e.Source}, {"URL", e.URL}, {"Acquisition method", e.AcquisitionMethod},
 		{"Original location", e.Location}, {"Tags", strings.Join(e.Tags, ", ")}} {
 		if strings.TrimSpace(f[1]) != "" {
 			fmt.Fprintf(&b, "%s: %s\n", f[0], f[1])

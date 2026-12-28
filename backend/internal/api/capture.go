@@ -49,6 +49,7 @@ type captureRequest struct {
 	Title       string
 	Description string
 	Tags        []string
+	planFields
 	// SnapshotOf is the first capture of the series when this is a repeat capture.
 	SnapshotOf string
 	// SnapshotOfRef is that capture's exhibit reference, for the custody record.
@@ -83,6 +84,7 @@ func (s *Server) captureWeb(w http.ResponseWriter, r *http.Request) {
 		Title       string   `json:"title"`
 		Description string   `json:"description"`
 		Tags        []string `json:"tags"`
+		planFields
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, err)
@@ -92,7 +94,12 @@ func (s *Server) captureWeb(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, badRequest("url is required"))
 		return
 	}
-	ev, err := s.runCapture(r.Context(), captureRequest{CaseID: caseID, URL: in.URL, Title: in.Title, Description: in.Description, Tags: in.Tags})
+	plan, err := in.planFields.clean()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	ev, err := s.runCapture(r.Context(), captureRequest{CaseID: caseID, URL: in.URL, Title: in.Title, Description: in.Description, Tags: in.Tags, planFields: plan})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -124,14 +131,14 @@ func (s *Server) recaptureWeb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var (
-		caseID, kind, title, source, requested string
-		tags                                   []string
-		number                                 int
-		caseRef                                string
+		caseID, kind, title, address, requested string
+		tags                                    []string
+		number                                  int
+		caseRef                                 string
 	)
-	err = s.DB.QueryRow(ctx, `SELECT e.case_id, e.kind, e.title, e.source, COALESCE(e.capture->>'requested_url', ''), e.tags, e.number, c.reference
+	err = s.DB.QueryRow(ctx, `SELECT e.case_id, e.kind, e.title, e.url, COALESCE(e.capture->>'requested_url', ''), e.tags, e.number, c.reference
 		FROM evidence e JOIN cases c ON c.id = e.case_id WHERE e.id=$1`, root).
-		Scan(&caseID, &kind, &title, &source, &requested, &tags, &number, &caseRef)
+		Scan(&caseID, &kind, &title, &address, &requested, &tags, &number, &caseRef)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -142,17 +149,34 @@ func (s *Server) recaptureWeb(w http.ResponseWriter, r *http.Request) {
 	}
 	target := requested
 	if target == "" {
-		target = source
+		target = address
+	}
+	plan, err := s.seriesPlan(ctx, root)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 	ev, err := s.runCapture(ctx, captureRequest{
 		CaseID: caseID, URL: target, Title: title, Description: strings.TrimSpace(in.Description), Tags: tags,
-		SnapshotOf: root, SnapshotOfRef: exhibitRef(caseRef, number),
+		planFields: plan, SnapshotOf: root, SnapshotOfRef: exhibitRef(caseRef, number),
 	})
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	writeJSON(w, 201, ev)
+}
+
+// seriesPlan returns the collection plan fields a new capture takes over from the
+// first one in its series: the task and the source. Key info and rating are
+// judgements about one capture, so they start empty.
+func (s *Server) seriesPlan(ctx context.Context, root string) (planFields, error) {
+	var p planFields
+	err := s.DB.QueryRow(ctx, `SELECT task, source FROM evidence WHERE id=$1`, root).Scan(&p.Task, &p.Source)
+	if isWebURL(p.Source) {
+		p.Source = "" // registered before sources and addresses were separate
+	}
+	return p, err
 }
 
 // snapshotRoot returns the first capture of the series that evidence id belongs to.
@@ -315,10 +339,13 @@ func (s *Server) storeCapture(ctx context.Context, in captureRequest, cap captur
 	if opt.Location != "" {
 		location = opt.Location
 	}
+	plan := in.planFields
+	plan.Source = sourceFor(plan.Source, cap.FinalURL)
 	ev := newEvidence{
 		CaseID: in.CaseID, Kind: "web_capture", Title: title,
 		Description:       strings.TrimSpace(in.Description),
-		Source:            cap.FinalURL,
+		planFields:        plan,
+		URL:               cap.FinalURL,
 		AcquisitionMethod: method,
 		AcquiredAt:        cap.CompletedAt,
 		Location:          location,
@@ -345,6 +372,7 @@ func (s *Server) storeCapture(ctx context.Context, in captureRequest, cap captur
 			"started_at": cap.StartedAt, "completed_at": cap.CompletedAt, "browser": cap.Browser,
 			"artifacts": artifactDetails(arts),
 		}
+		ev.planFields.addTo(details)
 		if in.SnapshotOf != "" {
 			details["snapshot_of"] = in.SnapshotOfRef
 		}

@@ -527,9 +527,9 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		var kind, source, requested, title string
-		if err := s.DB.QueryRow(ctx, `SELECT case_id, kind, source, COALESCE(capture->>'requested_url',''), title FROM evidence WHERE id=$1`, rid).
-			Scan(&in.CaseID, &kind, &source, &requested, &title); err != nil {
+		var kind, address, requested, title string
+		if err := s.DB.QueryRow(ctx, `SELECT case_id, kind, url, COALESCE(capture->>'requested_url',''), title FROM evidence WHERE id=$1`, rid).
+			Scan(&in.CaseID, &kind, &address, &requested, &title); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -537,7 +537,7 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		if in.URL == "" {
 			in.URL = requested
 			if in.URL == "" {
-				in.URL = source
+				in.URL = address
 			}
 		}
 		if in.Kind == "" {
@@ -1076,6 +1076,11 @@ func (s *Server) storeCollected(ctx context.Context, conn *collectorConn, m moni
 		if err := s.DB.QueryRow(ctx, `SELECT c.reference, e.number FROM evidence e JOIN cases c ON c.id=e.case_id WHERE e.id=$1`, *m.Root).Scan(&caseRef, &number); err == nil {
 			in.SnapshotOfRef = exhibitRef(caseRef, number)
 		}
+		plan, err := s.seriesPlan(ctx, *m.Root)
+		if err != nil {
+			return Evidence{}, err
+		}
+		in.planFields = plan
 	}
 	reason := map[string]string{
 		collector.OutcomeBaseline: "first check", collector.OutcomeChanged: "content changed",
@@ -1144,8 +1149,10 @@ func (s *Server) storeCollectedFile(ctx context.Context, in captureRequest, chk 
 	if title == "" {
 		title = f.Filename
 	}
+	plan := in.planFields
+	plan.Source = sourceFor(plan.Source, f.FinalURL)
 	ev := newEvidence{
-		CaseID: in.CaseID, Kind: "file", Title: title, Description: in.Description, Source: f.FinalURL,
+		CaseID: in.CaseID, Kind: "file", Title: title, Description: in.Description, planFields: plan, URL: f.FinalURL,
 		AcquisitionMethod: method, AcquiredAt: f.FetchedAt, Location: location, Tags: in.Tags, SnapshotOf: in.SnapshotOf,
 	}
 	var evID string
@@ -1159,6 +1166,7 @@ func (s *Server) storeCollectedFile(ctx context.Context, in captureRequest, chk 
 		details["requested_url"] = f.RequestedURL
 		details["final_url"] = f.FinalURL
 		details["artifacts"] = artifactDetails(arts)
+		ev.planFields.addTo(details)
 		if in.SnapshotOf != "" {
 			details["snapshot_of"] = in.SnapshotOfRef
 		}

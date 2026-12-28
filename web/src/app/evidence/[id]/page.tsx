@@ -5,8 +5,9 @@ import { CheckCircle2Icon, FileIcon, GlobeIcon } from "lucide-react"
 import { ArtifactActions, ArtifactPreview, VerifyEvidenceButton } from "@/components/actions"
 import { AiSummaryCard } from "@/components/ai-summary"
 import { MonitorThisButton } from "@/components/monitors"
-import { IntegrityBadge, TagList } from "@/components/badges"
+import { IntegrityBadge, RatingBadge, TagList } from "@/components/badges"
 import { CustodyTimeline } from "@/components/custody-timeline"
+import { EditEvidenceDialog } from "@/components/evidence-dialogs"
 import { HashValue } from "@/components/hash-value"
 import { CaptureNetworkCard } from "@/components/capture-details"
 import { DnsRecordsCard } from "@/components/dns-records-card"
@@ -18,7 +19,8 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { api } from "@/lib/api"
 import { formatBytes, formatUTC, roleLabel } from "@/lib/format"
-import { detectPlatform } from "@/lib/platforms"
+import { detectPlatform, sourceName } from "@/lib/platforms"
+import { ratingText } from "@/lib/rating"
 import type { AiStatus, AiSummary, CollectorStatus, CustodyEvent, Evidence, Monitor, Paged, SnapshotSeries } from "@/lib/types"
 
 export async function generateMetadata({ params }: PageProps<"/evidence/[id]">): Promise<Metadata> {
@@ -51,12 +53,12 @@ export default async function EvidencePage({ params, searchParams }: PageProps<"
   const snapshots = e.kind === "web_capture" ? (await api<SnapshotSeries>(`/api/evidence/${id}/snapshots`)).items : []
   // A monitor that follows this exhibit's series, if any.
   const seriesRoot = e.snapshot_of ?? e.id
-  const monitorable = e.kind === "web_capture" || /^https?:\/\//.test(e.source ?? "")
+  const monitorable = e.kind === "web_capture" || !!e.url
   const [monitorList, collector] = monitorable
     ? await Promise.all([api<{ items: Monitor[] }>(`/api/monitors?case_id=${e.case_id}`), api<CollectorStatus>("/api/collector?remote=0")])
     : [{ items: [] as Monitor[] }, { paired: false } as CollectorStatus]
   const watching = monitorList.items.find((m) => m.evidence_root === seriesRoot)
-  const platform = detectPlatform(e.source || capture?.requested_url)
+  const platform = detectPlatform(e.url || capture?.requested_url || e.source)
   const artifacts = e.artifacts ?? []
   const preview = artifacts.find((a) => a.role === "screenshot") ?? artifacts.find((a) => a.role === "original")
 
@@ -92,6 +94,7 @@ export default async function EvidencePage({ params, searchParams }: PageProps<"
         actions={
           <div className="flex flex-wrap gap-2">
             {monitorable && (watching || collector.paired) && <MonitorThisButton evidenceId={e.id} existing={watching?.id} />}
+            <EditEvidenceDialog evidence={e} />
             <VerifyEvidenceButton evidenceId={e.id} />
           </div>
         }
@@ -170,6 +173,27 @@ export default async function EvidencePage({ params, searchParams }: PageProps<"
         <div className="flex flex-col gap-6">
           <Card className="h-fit">
             <CardHeader>
+              <CardTitle>Collection plan</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <dl className="grid gap-4">
+                <Row label="Task">{e.task || <span className="text-muted-foreground">—</span>}</Row>
+                <Row label="Key info">
+                  <span className="whitespace-pre-wrap">{e.key_info || <span className="text-muted-foreground">—</span>}</span>
+                </Row>
+                <Row label="Rating">
+                  <RatingBadge evidence={e} />
+                  {e.rating && <span className="mt-1 block text-xs text-muted-foreground">{ratingText(e.source_reliability, e.info_credibility)}</span>}
+                </Row>
+                <Row label="Tags">
+                  <TagList tags={e.tags} />
+                </Row>
+              </dl>
+            </CardContent>
+          </Card>
+
+          <Card className="h-fit">
+            <CardHeader>
               <CardTitle>Provenance</CardTitle>
             </CardHeader>
             <CardContent>
@@ -189,25 +213,15 @@ export default async function EvidencePage({ params, searchParams }: PageProps<"
                   </Row>
                 )}
                 <Row label="Source">
-                  {e.source ? (
-                    /^https?:\/\//.test(e.source) ? (
-                      <span className="font-mono text-xs">{e.source}</span>
-                    ) : (
-                      e.source
-                    )
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
+                  {sourceName(e.source, e.url) || <span className="text-muted-foreground">—</span>}
                 </Row>
+                <Row label="URL">{e.url ? <span className="font-mono text-xs">{e.url}</span> : <span className="text-muted-foreground">—</span>}</Row>
                 <Row label="Acquired">{formatUTC(e.acquired_at, true)}</Row>
                 <Row label="Method">{e.acquisition_method}</Row>
                 <Row label="Original location">{e.location || <span className="text-muted-foreground">—</span>}</Row>
                 <Row label="Registered">{formatUTC(e.created_at, true)}</Row>
                 <Row label="Description">
                   <span className="whitespace-pre-wrap">{e.description || <span className="text-muted-foreground">—</span>}</span>
-                </Row>
-                <Row label="Tags">
-                  <TagList tags={e.tags} />
                 </Row>
               </dl>
             </CardContent>

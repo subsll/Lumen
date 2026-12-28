@@ -62,11 +62,16 @@
   <h3>{{.ExhibitRef}} · {{.Title}}</h3>
   <dl>
     <dt>Type</dt><dd>{{if eq .Kind "web_capture"}}Web capture{{else}}File{{end}}</dd>
-    {{if .Source}}<dt>Source</dt><dd class="mono">{{.Source}}</dd>{{end}}
+    {{if .Task}}<dt>Task</dt><dd>{{.Task}}</dd>{{end}}
+    {{if .Source}}<dt>Source</dt><dd>{{.Source}}</dd>{{end}}
+    {{if .URL}}<dt>URL</dt><dd class="mono">{{.URL}}</dd>{{end}}
     <dt>Acquired</dt><dd>{{ts .AcquiredAt}}</dd>
     <dt>Method</dt><dd>{{.AcquisitionMethod}}</dd>
     {{if .Location}}<dt>Location</dt><dd>{{.Location}}</dd>{{end}}
     {{if .Description}}<dt>Description</dt><dd>{{.Description}}</dd>{{end}}
+    {{if .KeyInfo}}<dt>Key info</dt><dd>{{.KeyInfo}}</dd>{{end}}
+    {{if .Rating}}<dt>Rating (Admiralty)</dt><dd><strong>{{.Rating}}</strong> <span class="muted">{{rating .SourceReliability .InfoCredibility}}</span></dd>{{end}}
+    {{if .Tags}}<dt>Tags</dt><dd>{{range $i, $t := .Tags}}{{if $i}}, {{end}}{{$t}}{{end}}</dd>{{end}}
     <dt>Integrity</dt><dd>
       {{if eq .IntegrityStatus "verified"}}<span class="badge ok">Verified</span>{{else if eq .IntegrityStatus "failed"}}<span class="badge bad">FAILED</span>{{else}}<span class="badge">Unverified</span>{{end}}
       <span class="muted">last checked {{tsp .LastVerifiedAt}}</span></dd>

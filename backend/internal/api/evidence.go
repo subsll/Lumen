@@ -32,16 +32,19 @@ type Artifact struct {
 }
 
 type Evidence struct {
-	ID                string     `json:"id"`
-	CaseID            string     `json:"case_id"`
-	CaseReference     string     `json:"case_reference"`
-	CaseTitle         string     `json:"case_title"`
-	Number            int        `json:"number"`
-	ExhibitRef        string     `json:"exhibit_ref"`
-	Kind              string     `json:"kind"`
-	Title             string     `json:"title"`
-	Description       string     `json:"description"`
-	Source            string     `json:"source"`
+	ID            string `json:"id"`
+	CaseID        string `json:"case_id"`
+	CaseReference string `json:"case_reference"`
+	CaseTitle     string `json:"case_title"`
+	Number        int    `json:"number"`
+	ExhibitRef    string `json:"exhibit_ref"`
+	Kind          string `json:"kind"`
+	Title         string `json:"title"`
+	Description   string `json:"description"`
+	planFields
+	URL string `json:"url"`
+	// Rating is the Admiralty code of the two rating fields, e.g. "B2".
+	Rating            string     `json:"rating"`
 	AcquisitionMethod string     `json:"acquisition_method"`
 	AcquiredAt        time.Time  `json:"acquired_at"`
 	Location          string     `json:"location"`
@@ -67,7 +70,7 @@ func exhibitRef(caseRef string, n int) string { return fmt.Sprintf("%s-E%03d", c
 
 // The primary artifact is the one shown as the item's preview and headline hash.
 const evidenceSelect = `SELECT e.id, e.case_id, c.reference, c.title, e.number, e.kind, e.title, e.description,
-	e.source, e.acquisition_method, e.acquired_at, e.location, e.tags, e.integrity_status,
+	e.task, e.source, e.key_info, e.source_reliability, e.info_credibility, e.url, e.acquisition_method, e.acquired_at, e.location, e.tags, e.integrity_status,
 	e.last_verified_at, e.created_at,
 	COALESCE((SELECT sum(size_bytes) FROM artifacts a WHERE a.evidence_id = e.id), 0),
 	COALESCE(p.sha256, ''), COALESCE(p.mime_type, ''), p.id,
@@ -84,10 +87,11 @@ const evidenceSelect = `SELECT e.id, e.case_id, c.reference, c.title, e.number, 
 func scanEvidence(row pgx.Row) (Evidence, error) {
 	var e Evidence
 	err := row.Scan(&e.ID, &e.CaseID, &e.CaseReference, &e.CaseTitle, &e.Number, &e.Kind, &e.Title, &e.Description,
-		&e.Source, &e.AcquisitionMethod, &e.AcquiredAt, &e.Location, &e.Tags, &e.IntegrityStatus,
+		&e.Task, &e.Source, &e.KeyInfo, &e.SourceReliability, &e.InfoCredibility, &e.URL, &e.AcquisitionMethod, &e.AcquiredAt, &e.Location, &e.Tags, &e.IntegrityStatus,
 		&e.LastVerifiedAt, &e.CreatedAt, &e.TotalBytes, &e.PrimarySHA256, &e.PrimaryMime, &e.PrimaryArtifactID,
 		&e.ArtifactCount, &e.SnapshotOf, &e.SnapshotCount)
 	e.ExhibitRef = exhibitRef(e.CaseReference, e.Number)
+	e.Rating = ratingCode(e.SourceReliability, e.InfoCredibility)
 	return e, err
 }
 
@@ -154,11 +158,12 @@ func (s *Server) getEvidence(w http.ResponseWriter, r *http.Request) {
 // ---- registration ----
 
 type newEvidence struct {
-	CaseID            string
-	Kind              string
-	Title             string
-	Description       string
-	Source            string
+	CaseID      string
+	Kind        string
+	Title       string
+	Description string
+	planFields
+	URL               string
 	AcquisitionMethod string
 	AcquiredAt        time.Time
 	Location          string
@@ -198,9 +203,11 @@ func (s *Server) insertEvidence(ctx context.Context, tx pgx.Tx, ev newEvidence, 
 		capture = string(ev.Capture)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO evidence (id, case_id, number, kind, title, description, source,
-		acquisition_method, acquired_at, location, tags, capture, snapshot_of) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13)`,
+		acquisition_method, acquired_at, location, tags, capture, snapshot_of, task, url, key_info, source_reliability, info_credibility)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18)`,
 		id, ev.CaseID, n, ev.Kind, ev.Title, ev.Description, ev.Source, ev.AcquisitionMethod,
-		ev.AcquiredAt, ev.Location, cleanTags(ev.Tags), capture, strPtr(ev.SnapshotOf)); err != nil {
+		ev.AcquiredAt, ev.Location, cleanTags(ev.Tags), capture, strPtr(ev.SnapshotOf),
+		ev.Task, ev.URL, ev.KeyInfo, ev.SourceReliability, ev.InfoCredibility); err != nil {
 		return "", "", err
 	}
 	for _, a := range arts {
@@ -325,6 +332,20 @@ func (s *Server) uploadEvidence(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	plan, err := planFields{Task: fields["task"], Source: fields["source"], KeyInfo: fields["key_info"],
+		SourceReliability: fields["source_reliability"], InfoCredibility: fields["info_credibility"]}.clean()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	address, err := cleanURL(fields["url"])
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if address == "" && isWebURL(plan.Source) {
+		address = plan.Source // an address given as the source
+	}
 	title := strings.TrimSpace(fields["title"])
 	if title == "" {
 		title = art.Filename
@@ -336,7 +357,8 @@ func (s *Server) uploadEvidence(w http.ResponseWriter, r *http.Request) {
 	ev := newEvidence{
 		CaseID: caseID, Kind: "file", Title: title,
 		Description:       strings.TrimSpace(fields["description"]),
-		Source:            strings.TrimSpace(fields["source"]),
+		planFields:        plan,
+		URL:               address,
 		AcquisitionMethod: method,
 		AcquiredAt:        acquiredAt,
 		Location:          strings.TrimSpace(fields["location"]),
@@ -349,10 +371,12 @@ func (s *Server) uploadEvidence(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		evID = id
-		_, err = s.record(ctx, tx, eventInput{CaseID: caseID, EvidenceID: id, Action: "evidence.registered", Details: map[string]any{
-			"exhibit": ref, "title": ev.Title, "source": ev.Source, "acquisition_method": ev.AcquisitionMethod,
+		details := map[string]any{
+			"exhibit": ref, "title": ev.Title, "source": ev.Source, "url": ev.URL, "acquisition_method": ev.AcquisitionMethod,
 			"acquired_at": ev.AcquiredAt, "location": ev.Location, "artifacts": artifactDetails([]newArtifact{*art}),
-		}})
+		}
+		ev.planFields.addTo(details)
+		_, err = s.record(ctx, tx, eventInput{CaseID: caseID, EvidenceID: id, Action: "evidence.registered", Details: details})
 		return err
 	})
 	if err != nil {
@@ -379,17 +403,33 @@ func (s *Server) updateEvidence(w http.ResponseWriter, r *http.Request) {
 		Description *string   `json:"description"`
 		Location    *string   `json:"location"`
 		Tags        *[]string `json:"tags"`
+		Task        *string   `json:"task"`
+		Source      *string   `json:"source"`
+		URL         *string   `json:"url"`
+		KeyInfo     *string   `json:"key_info"`
+
+		SourceReliability *string `json:"source_reliability"`
+		InfoCredibility   *string `json:"info_credibility"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, err)
 		return
 	}
+	if in.SourceReliability != nil {
+		*in.SourceReliability = strings.ToUpper(*in.SourceReliability)
+	}
 	ctx := r.Context()
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		var caseID, title, desc, loc string
+		var caseID, title, desc, loc, address string
+		var plan planFields
 		var tags []string
-		if err := tx.QueryRow(ctx, `SELECT case_id, title, description, location, tags FROM evidence WHERE id=$1 FOR UPDATE`, id).
-			Scan(&caseID, &title, &desc, &loc, &tags); err != nil {
+		var collected bool
+		if err := tx.QueryRow(ctx, `SELECT case_id, title, description, location, tags, task, source, url, key_info,
+			source_reliability, info_credibility,
+			kind = 'web_capture' OR EXISTS (SELECT 1 FROM artifacts a WHERE a.evidence_id = evidence.id AND a.role = 'collection')
+			FROM evidence WHERE id=$1 FOR UPDATE`, id).
+			Scan(&caseID, &title, &desc, &loc, &tags, &plan.Task, &plan.Source, &address, &plan.KeyInfo,
+				&plan.SourceReliability, &plan.InfoCredibility, &collected); err != nil {
 			return err
 		}
 		changes := map[string]any{}
@@ -402,6 +442,23 @@ func (s *Server) updateEvidence(w http.ResponseWriter, r *http.Request) {
 		set("title", &title, in.Title)
 		set("description", &desc, in.Description)
 		set("location", &loc, in.Location)
+		set("task", &plan.Task, in.Task)
+		set("source", &plan.Source, in.Source)
+		set("url", &address, in.URL)
+		set("key_info", &plan.KeyInfo, in.KeyInfo)
+		set("source_reliability", &plan.SourceReliability, in.SourceReliability)
+		set("info_credibility", &plan.InfoCredibility, in.InfoCredibility)
+		if _, err := plan.clean(); err != nil {
+			return err
+		}
+		if _, changed := changes["url"]; changed {
+			if collected {
+				return badRequest("the url of a capture is part of the sealed record and cannot be changed")
+			}
+			if _, err := cleanURL(address); err != nil {
+				return err
+			}
+		}
 		if in.Tags != nil {
 			t := cleanTags(*in.Tags)
 			if strings.Join(t, ",") != strings.Join(tags, ",") {
@@ -415,8 +472,10 @@ func (s *Server) updateEvidence(w http.ResponseWriter, r *http.Request) {
 		if len(changes) == 0 {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE evidence SET title=$2, description=$3, location=$4, tags=$5 WHERE id=$1`,
-			id, title, desc, loc, tags); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE evidence SET title=$2, description=$3, location=$4, tags=$5, task=$6, source=$7,
+			url=$8, key_info=$9, source_reliability=$10, info_credibility=$11 WHERE id=$1`,
+			id, title, desc, loc, tags, plan.Task, plan.Source, address, plan.KeyInfo,
+			plan.SourceReliability, plan.InfoCredibility); err != nil {
 			return err
 		}
 		_, err := s.record(ctx, tx, eventInput{CaseID: caseID, EvidenceID: id, Action: "evidence.metadata_updated", Details: changes})

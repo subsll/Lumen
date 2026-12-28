@@ -2,9 +2,10 @@
 
 import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { CameraIcon, FileIcon, GlobeIcon, Loader2Icon, ShieldCheckIcon, UploadIcon, XIcon } from "lucide-react"
+import { CameraIcon, FileIcon, GlobeIcon, Loader2Icon, PencilIcon, ShieldCheckIcon, UploadIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
+import { KeyInfoAndRating, readPlanFields, TaskField } from "@/components/plan-fields"
 import { PlatformHint } from "@/components/platform-icon"
 import { Button } from "@/components/ui/button"
 import {
@@ -26,6 +27,8 @@ import { formatBytes } from "@/lib/format"
 import type { Evidence } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
+const splitTags = (s: string) => s.split(",").map((t) => t.trim()).filter(Boolean)
+
 function nowLocal() {
   const d = new Date()
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset())
@@ -41,7 +44,7 @@ export function UploadEvidenceDialog({ caseId, disabled }: { caseId: string; dis
   const [files, setFiles] = useState<File[]>([])
   const [dragging, setDragging] = useState(false)
   const [stage, setStage] = useState<Stage | null>(null)
-  const [source, setSource] = useState("")
+  const [url, setUrl] = useState("")
 
   const busy = stage !== null && stage.phase !== "done"
 
@@ -57,7 +60,8 @@ export function UploadEvidenceDialog({ caseId, disabled }: { caseId: string; dis
     const acquired = String(f.get("acquired_at") || "")
     const base = {
       description: String(f.get("description") ?? ""),
-      source: String(f.get("source") ?? ""),
+      ...readPlanFields(f),
+      url: String(f.get("url") ?? ""),
       location: String(f.get("location") ?? ""),
       tags: String(f.get("tags") ?? ""),
       acquired_at: acquired ? new Date(acquired).toISOString() : "",
@@ -86,7 +90,7 @@ export function UploadEvidenceDialog({ caseId, disabled }: { caseId: string; dis
     }
     setStage(null)
     setFiles([])
-    setSource("")
+    setUrl("")
     setOpen(false)
     router.refresh()
     if (files.length === 1 && last) router.push(`/evidence/${last.id}`)
@@ -99,7 +103,7 @@ export function UploadEvidenceDialog({ caseId, disabled }: { caseId: string; dis
           <UploadIcon /> Add evidence
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <form onSubmit={onSubmit} className="grid gap-6">
           <DialogHeader>
             <DialogTitle>Register evidence</DialogTitle>
@@ -157,23 +161,23 @@ export function UploadEvidenceDialog({ caseId, disabled }: { caseId: string; dis
                 <Input id="ev-title" name="title" placeholder="Defaults to the filename" />
               </Field>
             )}
+            <TaskField idPrefix="ev" />
+            <Field>
+              <FieldLabel htmlFor="ev-url">URL</FieldLabel>
+              <Input id="ev-url" name="url" type="url" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <PlatformHint value={url} />
+            </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="ev-source">Source</FieldLabel>
-                <Input
-                  id="ev-source"
-                  name="source"
-                  placeholder="URL, platform, device, person…"
-                  value={source}
-                  onChange={(e) => setSource(e.target.value)}
-                />
-                <PlatformHint value={source} />
+                <Input id="ev-source" name="source" placeholder="Platform, person, device…" />
               </Field>
               <Field>
                 <FieldLabel htmlFor="ev-acquired">Acquired at (your local time)</FieldLabel>
                 <Input id="ev-acquired" name="acquired_at" type="datetime-local" defaultValue={nowLocal()} />
               </Field>
             </div>
+            <KeyInfoAndRating idPrefix="ev" />
             <Field>
               <FieldLabel htmlFor="ev-desc">Description</FieldLabel>
               <Textarea id="ev-desc" name="description" rows={2} placeholder="What is this and why is it relevant?" />
@@ -236,9 +240,10 @@ export function CaptureDialog({ caseId, disabled }: { caseId: string; disabled?:
         url: f.get("url"),
         title: f.get("title"),
         description: f.get("description"),
-        tags: String(f.get("tags") ?? "").split(",").map((t) => t.trim()).filter(Boolean),
+        tags: splitTags(String(f.get("tags") ?? "")),
+        ...readPlanFields(f),
       })
-      toast.success(`${ev.exhibit_ref} captured`, { description: ev.source })
+      toast.success(`${ev.exhibit_ref} captured`, { description: ev.url })
       setUrl("")
       setOpen(false)
       router.push(`/evidence/${ev.id}`)
@@ -257,7 +262,7 @@ export function CaptureDialog({ caseId, disabled }: { caseId: string; disabled?:
           <CameraIcon /> Capture URL
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <form onSubmit={onSubmit} className="grid gap-6">
           <DialogHeader>
             <DialogTitle>Capture a web page</DialogTitle>
@@ -289,6 +294,12 @@ export function CaptureDialog({ caseId, disabled }: { caseId: string; disabled?:
               <FieldLabel htmlFor="cap-title">Title</FieldLabel>
               <Input id="cap-title" name="title" placeholder="Defaults to the page title" />
             </Field>
+            <TaskField idPrefix="cap" />
+            <Field>
+              <FieldLabel htmlFor="cap-source">Source</FieldLabel>
+              <Input id="cap-source" name="source" placeholder="Defaults to the website" />
+            </Field>
+            <KeyInfoAndRating idPrefix="cap" />
             <Field>
               <FieldLabel htmlFor="cap-desc">Description</FieldLabel>
               <Textarea id="cap-desc" name="description" rows={2} placeholder="Why this page matters" />
@@ -313,6 +324,97 @@ export function CaptureDialog({ caseId, disabled }: { caseId: string; disabled?:
             </DialogClose>
             <Button type="submit" disabled={busy}>
               {busy ? <Loader2Icon className="animate-spin" /> : <CameraIcon />} Capture
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Edits an exhibit's record. The files, their hashes and the acquisition date are sealed and cannot change. */
+export function EditEvidenceDialog({ evidence: e }: { evidence: Evidence }) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  // The address of a capture is part of what was sealed.
+  const urlSealed = e.kind === "web_capture" || !!e.artifacts?.some((a) => a.role === "collection")
+
+  async function onSubmit(ev: React.FormEvent<HTMLFormElement>) {
+    ev.preventDefault()
+    const f = new FormData(ev.currentTarget)
+    setBusy(true)
+    try {
+      await send("PATCH", `/api/evidence/${e.id}`, {
+        title: f.get("title"),
+        description: f.get("description"),
+        location: f.get("location"),
+        tags: splitTags(String(f.get("tags") ?? "")),
+        ...readPlanFields(f),
+        ...(urlSealed ? {} : { url: f.get("url") }),
+      })
+      toast.success(`${e.exhibit_ref} updated`)
+      setOpen(false)
+      router.refresh()
+    } catch (err) {
+      toast.error((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <PencilIcon /> Edit
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+        <form onSubmit={onSubmit} className="grid gap-6">
+          <DialogHeader>
+            <DialogTitle>Edit {e.exhibit_ref}</DialogTitle>
+            <DialogDescription>Changes are recorded in the chain of custody with their previous values. The files themselves never change.</DialogDescription>
+          </DialogHeader>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="edit-title">Title</FieldLabel>
+              <Input id="edit-title" name="title" required defaultValue={e.title} />
+            </Field>
+            <TaskField idPrefix="edit" initial={e.task} />
+            <Field>
+              <FieldLabel htmlFor="edit-source">Source</FieldLabel>
+              <Input id="edit-source" name="source" defaultValue={e.source} placeholder="Platform, person, device…" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="edit-url">URL</FieldLabel>
+              <Input id="edit-url" name="url" type="url" defaultValue={e.url} placeholder="https://" disabled={urlSealed} />
+              {urlSealed && <FieldDescription>The address of a capture is part of the sealed record.</FieldDescription>}
+            </Field>
+            <KeyInfoAndRating idPrefix="edit" initial={e} />
+            <Field>
+              <FieldLabel htmlFor="edit-desc">Description</FieldLabel>
+              <Textarea id="edit-desc" name="description" rows={2} defaultValue={e.description} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="edit-location">Original location</FieldLabel>
+                <Input id="edit-location" name="location" defaultValue={e.location} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="edit-tags">Tags</FieldLabel>
+                <Input id="edit-tags" name="tags" defaultValue={e.tags.join(", ")} placeholder="comma separated" />
+              </Field>
+            </div>
+          </FieldGroup>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={busy}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button type="submit" disabled={busy}>
+              {busy && <Loader2Icon className="animate-spin" />} Save changes
             </Button>
           </DialogFooter>
         </form>

@@ -38,6 +38,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 
 	where := `WHERE e.search @@ websearch_to_tsquery('simple', $1) OR e.title ILIKE $2 OR e.source ILIKE $2
+		OR e.url ILIKE $2 OR e.task ILIKE $2 OR e.key_info ILIKE $2
 		OR EXISTS (SELECT 1 FROM artifacts a WHERE a.evidence_id = e.id AND a.filename ILIKE $2)
 		OR EXISTS (SELECT 1 FROM artifacts a JOIN artifact_metadata m ON m.artifact_id = a.id
 			WHERE a.evidence_id = e.id AND m.fields ILIKE $2)`

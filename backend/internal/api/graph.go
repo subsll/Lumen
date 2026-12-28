@@ -118,7 +118,7 @@ func (s *Server) getGraph(w http.ResponseWriter, r *http.Request) {
 		}
 
 		rows, err = tx.Query(ctx, `SELECT n.id, n.evidence_id, n.kind, COALESCE(e.title, n.label), n.notes, n.x, n.y, n.hidden,
-				COALESCE(e.number, 0), COALESCE(e.kind, ''), COALESCE(e.source, ''), COALESCE(e.integrity_status, '')
+				COALESCE(e.number, 0), COALESCE(e.kind, ''), COALESCE(NULLIF(e.url, ''), e.source, ''), COALESCE(e.integrity_status, '')
 			FROM graph_nodes n LEFT JOIN evidence e ON e.id = n.evidence_id
 			WHERE n.case_id=$1 ORDER BY n.created_at, e.number NULLS LAST, n.id`, id)
 		if err != nil {

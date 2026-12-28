@@ -35,6 +35,7 @@ var reportTemplate = template.Must(template.New("report").Funcs(template.FuncMap
 	},
 	"short":  func(s string) string { return s[:min(16, len(s))] + "…" },
 	"action": actionLabel,
+	"rating": ratingText,
 	"upper":  strings.ToUpper,
 }).Parse(reportTmpl))
 

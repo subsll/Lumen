@@ -148,6 +148,15 @@ function parseUrl(input: string): URL | null {
   }
 }
 
+/** A readable name for where evidence came from. Older exhibits have the address as their source; show its site instead. */
+export function sourceName(source: string, address: string): string {
+  const isUrl = /^https?:\/\//i.test(source)
+  const host = parseUrl(address || source)?.hostname.replace(/^www\./, "")
+  // Captures default to the host name: say "X" rather than "x.com".
+  if (source && !isUrl && source !== host) return source
+  return detectPlatform(address || source)?.name ?? host ?? source
+}
+
 /** The platform a URL belongs to, or null for anything else (including text that is not a URL). */
 export function detectPlatform(input: string | null | undefined): PlatformMatch | null {
   if (!input) return null
