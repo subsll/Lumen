@@ -4,6 +4,7 @@ import { CheckCircle2Icon, FileIcon, GlobeIcon } from "lucide-react"
 
 import { ArtifactActions, ArtifactPreview, VerifyEvidenceButton } from "@/components/actions"
 import { AiSummaryCard } from "@/components/ai-summary"
+import { BreachCheckCard } from "@/components/breach-check"
 import { MonitorThisButton } from "@/components/monitors"
 import { IntegrityBadge, RatingBadge, TagList } from "@/components/badges"
 import { CustodyTimeline } from "@/components/custody-timeline"
@@ -21,7 +22,7 @@ import { api } from "@/lib/api"
 import { formatBytes, formatUTC, roleLabel } from "@/lib/format"
 import { detectPlatform, sourceName } from "@/lib/platforms"
 import { ratingText } from "@/lib/rating"
-import type { AiStatus, AiSummary, CollectorStatus, CustodyEvent, Evidence, Monitor, Paged, SnapshotSeries } from "@/lib/types"
+import type { AiStatus, AiSummary, BreachCheck, CollectorStatus, CustodyEvent, Evidence, Integration, Monitor, Paged, SnapshotSeries } from "@/lib/types"
 
 export async function generateMetadata({ params }: PageProps<"/evidence/[id]">): Promise<Metadata> {
   const { id } = await params
@@ -42,11 +43,13 @@ export default async function EvidencePage({ params, searchParams }: PageProps<"
   const { id } = await params
   const sp = await searchParams
   const tl = readPage(sp, "page", "size", 25)
-  const [e, eventPage, ai, summaries] = await Promise.all([
+  const [e, eventPage, ai, summaries, integrations, breachChecks] = await Promise.all([
     api<Evidence>(`/api/evidence/${id}`),
     api<Paged<CustodyEvent>>(`/api/evidence/${id}/custody?${tl.query}`),
     api<AiStatus>("/api/ai"),
     api<{ items: AiSummary[] }>(`/api/evidence/${id}/summaries`),
+    api<{ items: Integration[] }>("/api/integrations"),
+    api<{ items: BreachCheck[] }>(`/api/evidence/${id}/breach-checks`),
   ])
   const events = eventPage.items
   const capture = e.capture ?? null
@@ -103,6 +106,13 @@ export default async function EvidencePage({ params, searchParams }: PageProps<"
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div className="flex min-w-0 flex-col gap-6">
           <AiSummaryCard key={summaries.items[0]?.id ?? "none"} evidenceId={e.id} status={ai} initial={summaries.items} />
+
+          <BreachCheckCard
+            key={`breach-${e.id}`}
+            evidenceId={e.id}
+            connected={integrations.items.some((i) => i.provider === "dehashed")}
+            initial={breachChecks.items}
+          />
 
           {preview && <ArtifactPreview artifact={preview} />}
 

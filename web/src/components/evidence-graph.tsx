@@ -30,6 +30,7 @@ import {
 import {
   ArrowUpRightIcon,
   EyeIcon,
+  EyeOffIcon,
   FileIcon,
   GlobeIcon,
   Loader2Icon,
@@ -45,8 +46,10 @@ import {
 import { toast } from "sonner"
 
 import { IntegrityBadge } from "@/components/badges"
+import { BreachRecords, fieldLabel, SENSITIVE } from "@/components/breach-check"
 import { GraphTypeDialog } from "@/components/graph-type-dialog"
 import { PlatformIcon } from "@/components/platform-icon"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -59,6 +62,7 @@ import {
 } from "@/components/ui/dialog"
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -71,7 +75,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { get, send } from "@/lib/client"
-import { BUILT_IN_KINDS, customKind, type KindStyle } from "@/lib/graph-types"
+import { BREACH_KIND, BUILT_IN_KINDS, customKind, EVIDENCE_KIND, type KindStyle } from "@/lib/graph-types"
 import { detectPlatform } from "@/lib/platforms"
 import type { CaseGraph, GraphLink, GraphNode } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -79,10 +83,31 @@ import { cn } from "@/lib/utils"
 /** Every type a node can have: the built-in ones, then the investigator's own. */
 const KindsContext = createContext<KindStyle[]>(BUILT_IN_KINDS)
 const OTHER = BUILT_IN_KINDS[BUILT_IN_KINDS.length - 1]
-const findKind = (kinds: KindStyle[], k: string) => kinds.find((e) => e.value === k) ?? OTHER
+const findKind = (kinds: KindStyle[], k: string) =>
+  k === "evidence" ? EVIDENCE_KIND : k === "breach" ? BREACH_KIND : (kinds.find((e) => e.value === k) ?? OTHER)
+
+const hiddenTypesKey = (caseId: string) => `lumen.graph.hidden.${caseId}`
+
+/** Hidden types are a view setting, so they stay in this browser. */
+function loadHiddenTypes(caseId: string): Set<string> {
+  if (typeof window === "undefined") return new Set()
+  try {
+    return new Set(JSON.parse(localStorage.getItem(hiddenTypesKey(caseId)) ?? "[]") as string[])
+  } catch {
+    return new Set()
+  }
+}
+
+function saveHiddenTypes(caseId: string, types: Set<string>) {
+  try {
+    localStorage.setItem(hiddenTypesKey(caseId), JSON.stringify([...types]))
+  } catch {
+    // Storage blocked or full: the choice then lasts until the page is closed.
+  }
+}
 
 type GNode = Node<{ node: GraphNode }, "item">
-type GEdge = Edge<{ label: string }, "floating">
+type GEdge = Edge<{ label: string; derived?: boolean }, "floating">
 type Selection = { type: "node" | "link"; id: string } | null
 
 function toFlowNode(n: GraphNode): GNode {
@@ -95,7 +120,8 @@ function toFlowEdge(l: GraphLink): GEdge {
     source: l.source_id,
     target: l.target_id,
     type: "floating",
-    data: { label: l.label },
+    data: { label: l.label, derived: l.derived },
+    deletable: !l.derived,
     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: "#8a8a8a" },
   }
 }
@@ -129,7 +155,7 @@ function ItemNode({ data, selected }: NodeProps<GNode>) {
       <div
         className={cn(
           "flex size-10 shrink-0 items-center justify-center rounded-lg border",
-          n.kind === "evidence" ? "bg-muted/50" : k.tile,
+          k.tile,
         )}
       >
         <NodeIcon node={n} />
@@ -185,7 +211,7 @@ function FloatingEdge({ id, source, target, markerEnd, data, selected }: EdgePro
         path={path}
         markerEnd={markerEnd}
         interactionWidth={20}
-        style={{ stroke: selected ? "var(--foreground)" : "var(--muted-foreground)", strokeWidth: selected ? 2 : 1.25 }}
+        style={{ stroke: selected ? "var(--foreground)" : "var(--muted-foreground)", strokeWidth: selected ? 2 : 1.25, strokeDasharray: data?.derived ? "5 4" : undefined }}
       />
       {data?.label && (
         <EdgeLabelRenderer>
@@ -212,6 +238,71 @@ const nodeTypes = { item: ItemNode }
 const edgeTypes = { floating: FloatingEdge }
 
 // ---- side panel ----
+
+function BreachInspector({
+  node,
+  readOnly,
+  onRemove,
+  onClose,
+}: {
+  node: GraphNode
+  readOnly: boolean
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const [open, setOpen] = useState<string | null>(null)
+  const b = node.breach
+  return (
+    <InspectorShell eyebrow="DeHashed" title="Breach" onClose={onClose}>
+      <div className="flex items-center gap-3">
+        <div className={cn("flex size-12 shrink-0 items-center justify-center rounded-xl border", BREACH_KIND.tile)}>
+          <NodeIcon node={node} />
+        </div>
+        <div className="min-w-0 font-semibold break-words">{node.label}</div>
+      </div>
+      {b && (
+        <div className="flex flex-wrap gap-1">
+          {b.exposed.map((f) => (
+            <Badge key={f} variant={SENSITIVE.has(f) ? "destructive" : "outline"} className="font-normal">
+              {fieldLabel(f)}
+            </Badge>
+          ))}
+        </div>
+      )}
+      <div className="border-dotted-rule" />
+      {b?.checks.map((c) => (
+        <div key={c.check_id} className="flex flex-col gap-2 text-sm">
+          <div className="font-mono text-xs break-all">{c.selector}</div>
+          <div className="text-xs text-muted-foreground">
+            {c.records.toLocaleString("en-US")} {c.records === 1 ? "record" : "records"} · found through{" "}
+            <Link href={`/evidence/${c.evidence_id}`} className="font-mono text-foreground underline underline-offset-4">
+              {c.exhibit_ref}
+            </Link>
+          </div>
+          {c.has_records ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="self-start"
+              aria-expanded={open === c.check_id}
+              onClick={() => setOpen(open === c.check_id ? null : c.check_id)}
+            >
+              {open === c.check_id ? "Hide records" : "Show records"}
+            </Button>
+          ) : (
+            <p className="text-xs text-muted-foreground">This check did not keep its records. Check again on the exhibit to see them.</p>
+          )}
+          {open === c.check_id && <BreachRecords checkId={c.check_id} source={node.label} />}
+        </div>
+      ))}
+      {!readOnly && (
+        <Button variant="outline" onClick={onRemove}>
+          Remove from graph
+        </Button>
+      )}
+    </InspectorShell>
+  )
+}
 
 function NodeInspector({
   node,
@@ -257,7 +348,7 @@ function NodeInspector({
         <div
           className={cn(
             "flex size-12 shrink-0 items-center justify-center rounded-xl border",
-            isEvidence ? "bg-muted/50" : findKind(kinds, kind).tile,
+            findKind(kinds, kind).tile,
           )}
         >
           <NodeIcon node={{ ...node, kind }} />
@@ -388,6 +479,7 @@ function LinkInspector({
               disabled={readOnly}
               autoFocus={!readOnly && !link.label}
             />
+            {link.derived && <p className="text-xs text-muted-foreground">Added by Lumen from a breach check, so it cannot be changed.</p>}
           </Field>
           {!readOnly && (
             <div className="flex items-center justify-between gap-2">
@@ -528,6 +620,7 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
   const [adding, setAdding] = useState<KindStyle | null>(null)
   const [typesOpen, setTypesOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
+  const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(() => loadHiddenTypes(caseId))
 
   const load = useCallback(async () => {
     try {
@@ -555,6 +648,22 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
 
   const kinds = useMemo(() => [...BUILT_IN_KINDS, ...(graph?.types ?? []).map(customKind)], [graph?.types])
   const byId = useMemo(() => new Map(graph?.nodes.map((n) => [n.id, n])), [graph])
+  // Types on the canvas, for the show/hide menu: Lumen's own first, then as in the add menu.
+  const typeCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const n of nodes) counts.set(n.data.node.kind, (counts.get(n.data.node.kind) ?? 0) + 1)
+    return [EVIDENCE_KIND, BREACH_KIND, ...kinds].filter((k) => counts.has(k.value)).map((k) => ({ ...k, count: counts.get(k.value)! }))
+  }, [nodes, kinds])
+  const shownNodes = useMemo(
+    () => (hiddenTypes.size ? nodes.map((n) => (hiddenTypes.has(n.data.node.kind) ? { ...n, hidden: true } : n)) : nodes),
+    [nodes, hiddenTypes],
+  )
+  // A link needs both its ends on the canvas.
+  const shownEdges = useMemo(() => {
+    const visible = new Set(shownNodes.filter((n) => !n.hidden).map((n) => n.id))
+    return edges.filter((e) => visible.has(e.source) && visible.has(e.target))
+  }, [edges, shownNodes])
+  const hiddenCount = shownNodes.filter((n) => n.hidden).length
   const hidden = useMemo(() => graph?.nodes.filter((n) => n.hidden) ?? [], [graph])
   // The side panel follows React Flow's own selection: exactly one node or one link.
   const selection: Selection = useMemo(() => {
@@ -566,6 +675,26 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
   }, [nodes, edges])
   const selectedNode = selection?.type === "node" ? byId.get(selection.id) : undefined
   const selectedLink = selection?.type === "link" ? graph?.links.find((l) => l.id === selection.id) : undefined
+
+  function changeHiddenTypes(next: Set<string>) {
+    setHiddenTypes(next)
+    saveHiddenTypes(caseId, next)
+    // Nothing invisible may stay selected: Delete would remove it.
+    setNodes((ns) => ns.map((n) => (n.selected && next.has(n.data.node.kind) ? { ...n, selected: false } : n)))
+    setEdges((es) => es.map((e) => (e.selected ? { ...e, selected: false } : e)))
+  }
+
+  function toggleType(kind: string, show: boolean) {
+    const next = new Set(hiddenTypes)
+    if (show) next.delete(kind)
+    else next.add(kind)
+    changeHiddenTypes(next)
+  }
+
+  /** A node that was just added must be visible. */
+  function showType(kind: string) {
+    if (hiddenTypes.has(kind)) toggleType(kind, true)
+  }
 
   const fail = (e: unknown) => {
     toast.error((e as Error).message)
@@ -589,6 +718,7 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
       setGraph((g) => g && { ...g, nodes: [...g.nodes, n] })
       setNodes((ns) => [...ns.map((x) => ({ ...x, selected: false })), { ...toFlowNode(n), selected: true }])
       setAdding(null)
+      showType(kind)
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -601,6 +731,11 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
       const back = { ...n, hidden: false, ...pos }
       setGraph((g) => g && { ...g, nodes: g.nodes.map((x) => (x.id === n.id ? back : x)) })
       setNodes((ns) => [...ns, toFlowNode(back)])
+      setEdges((es) => [
+        ...es,
+        ...(graph?.links ?? []).filter((l) => l.derived && (l.source_id === n.id || l.target_id === n.id) && !es.some((e) => e.id === l.id)).map(toFlowEdge),
+      ])
+      showType(n.kind)
     } catch (e) {
       fail(e)
     }
@@ -615,8 +750,9 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
         (g) =>
           g && {
             ...g,
-            nodes: n.evidence_id ? g.nodes.map((x) => (x.id === id ? { ...x, hidden: true } : x)) : g.nodes.filter((x) => x.id !== id),
-            links: g.links.filter((l) => l.source_id !== id && l.target_id !== id),
+            nodes: n.evidence_id || n.kind === "breach" ? g.nodes.map((x) => (x.id === id ? { ...x, hidden: true } : x)) : g.nodes.filter((x) => x.id !== id),
+            // Links Lumen derived come back with the node; the others were deleted.
+            links: g.links.filter((l) => l.derived || (l.source_id !== id && l.target_id !== id)),
           },
       )
       setNodes((ns) => ns.filter((x) => x.id !== id))
@@ -663,8 +799,8 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
         </div>
       ) : (
         <ReactFlow<GNode, GEdge>
-          nodes={nodes}
-          edges={edges}
+          nodes={shownNodes}
+          edges={shownEdges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
@@ -714,10 +850,17 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
             </Panel>
           )}
 
+          {nodes.length > 0 && hiddenCount === nodes.length && (
+            <Panel position="top-center" className="mt-24! text-center text-sm text-muted-foreground">
+              Every type is hidden. Use the eye button below to show them again.
+            </Panel>
+          )}
+
           <Panel position="top-left" className="flex items-center gap-2 rounded-xl border bg-background/90 px-3 py-1.5 text-xs text-muted-foreground shadow-xs backdrop-blur">
             {readOnly
               ? "Archived case: the graph is read-only"
               : "Drag from a dot to another node to link them. Select a link to label it."}
+            {graph.breaches_omitted > 0 && ` ${graph.breaches_omitted} smaller breaches are not shown; see the exhibits.`}
           </Panel>
 
           <Panel position="bottom-center" className="mb-4!">
@@ -743,15 +886,49 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
                     {hidden.length > 0 && (
                       <>
                         <DropdownMenuSeparator />
-                        <DropdownMenuLabel>Removed evidence</DropdownMenuLabel>
+                        <DropdownMenuLabel>Removed from the graph</DropdownMenuLabel>
                         {hidden.map((n) => (
                           <DropdownMenuItem key={n.id} onSelect={() => restore(n)}>
                             <EyeIcon />
                             <span className="truncate">
-                              <span className="font-mono text-xs text-muted-foreground">{n.exhibit_ref}</span> {n.label}
+                              <span className="font-mono text-xs text-muted-foreground">{n.exhibit_ref ?? "Breach"}</span> {n.label}
                             </span>
                           </DropdownMenuItem>
                         ))}
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              {typeCounts.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" aria-label="Show or hide types">
+                      {hiddenCount > 0 ? <EyeOffIcon /> : <EyeIcon />}
+                      {hiddenCount > 0 ? `${hiddenCount} hidden` : "Show"}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent side="top" align="start" className="max-h-(--radix-dropdown-menu-content-available-height) w-56 overflow-y-auto">
+                    <DropdownMenuLabel>Show on the graph</DropdownMenuLabel>
+                    {typeCounts.map((k) => (
+                      <DropdownMenuCheckboxItem
+                        key={k.value}
+                        checked={!hiddenTypes.has(k.value)}
+                        onCheckedChange={(v) => toggleType(k.value, v)}
+                        // Stay open, so several can be switched in one go.
+                        onSelect={(e) => e.preventDefault()}
+                      >
+                        <k.icon />
+                        <span className="min-w-0 flex-1 truncate">{k.label}</span>
+                        <span className="text-xs text-muted-foreground">{k.count}</span>
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                    {hiddenCount > 0 && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => changeHiddenTypes(new Set())}>
+                          <EyeIcon /> Show everything
+                        </DropdownMenuItem>
                       </>
                     )}
                   </DropdownMenuContent>
@@ -775,7 +952,16 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
         </ReactFlow>
       )}
 
-      {selectedNode && (
+      {selectedNode?.kind === "breach" && (
+        <BreachInspector
+          key={selectedNode.id}
+          node={selectedNode}
+          readOnly={readOnly}
+          onClose={() => setNodes((ns) => ns.map((x) => ({ ...x, selected: false })))}
+          onRemove={() => removeNode(selectedNode.id)}
+        />
+      )}
+      {selectedNode && selectedNode.kind !== "breach" && (
         <NodeInspector
           key={selectedNode.id}
           node={selectedNode}
@@ -796,7 +982,7 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
           link={selectedLink}
           from={byId.get(selectedLink.source_id)}
           to={byId.get(selectedLink.target_id)}
-          readOnly={readOnly}
+          readOnly={readOnly || !!selectedLink.derived}
           onClose={() => {
             setEdges((es) => es.map((x) => ({ ...x, selected: false })))
           }}

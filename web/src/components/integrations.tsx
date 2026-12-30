@@ -1,83 +1,85 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ExternalLinkIcon, KeyRoundIcon, UnplugIcon } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { ExternalLinkIcon, KeyRoundIcon, Loader2Icon, UnplugIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
-import { type ConnectionState, loadConnections, PROVIDERS, type Provider, saveConnections } from "@/lib/connections"
+import { get, send } from "@/lib/client"
+import { PROVIDERS, type Provider } from "@/lib/integrations"
+import type { Integration, IntegrationAccount } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-export function ConnectionsGrid() {
-  const [state, setState] = useState<Record<string, ConnectionState>>({})
+/** Credits left, read live from the provider. Reading them is free. */
+function AccountStatus({ provider }: { provider: string }) {
+  const [text, setText] = useState("Checking the account…")
+  useEffect(() => {
+    const abort = new AbortController()
+    get<IntegrationAccount>(`/api/integrations/${provider}/account`, abort.signal)
+      .then((a) =>
+        setText(
+          `${a.search_credits.toLocaleString("en-US")} search credits left` +
+            // Credits alone are not enough: DeHashed answers searches with a 401.
+            (a.search_access ? "" : ". DeHashed also requires an active search subscription, which this account does not have."),
+        ),
+      )
+      .catch((e: Error) => {
+        if (!abort.signal.aborted) setText(e.message)
+      })
+    return () => abort.abort()
+  }, [provider])
+  return <p className="text-xs text-muted-foreground">{text}</p>
+}
+
+export function IntegrationsGrid({ connected }: { connected: Integration[] }) {
+  const router = useRouter()
   const [editing, setEditing] = useState<Provider | null>(null)
+  const [busy, setBusy] = useState(false)
+  const byId = new Map(connected.map((c) => [c.provider, c]))
 
-  // localStorage only exists in the browser, so read it after mount.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setState(loadConnections()), [])
-
-  const update = (next: Record<string, ConnectionState>) => {
-    setState(next)
-    saveConnections(next)
+  async function disconnect(p: Provider) {
+    setBusy(true)
+    try {
+      await send("DELETE", `/api/integrations/${p.id}`)
+      toast.success(`${p.name} disconnected`)
+      router.refresh()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
   }
-
-  const connected = Object.keys(state).length
 
   return (
     <>
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="size-2 rounded-full bg-brand" />
-        {connected} of {PROVIDERS.length} connected
-      </div>
-
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {PROVIDERS.map((p) => {
-          const c = state[p.id]
+          const c = byId.get(p.id)
           return (
-            <div
-              key={p.id}
-              className="flex flex-col gap-6 rounded-2xl bg-card p-5 ring-1 ring-border transition-colors hover:ring-foreground/15"
-            >
+            <div key={p.id} className="flex flex-col gap-6 rounded-2xl bg-card p-5 ring-1 ring-border">
               <div className="flex items-start gap-4">
                 <div className={cn("flex size-12 shrink-0 items-center justify-center rounded-xl text-white shadow-sm", p.tile)}>
                   <p.icon className="size-6" strokeWidth={1.8} />
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center justify-between gap-3">
-                    <h2 className="truncate font-medium">{p.name}</h2>
-                    <Switch
-                      checked={!!c?.enabled}
-                      disabled={!c}
-                      aria-label={`Use ${p.name} in lookups`}
-                      onCheckedChange={(enabled) => update({ ...state, [p.id]: { ...c!, enabled } })}
-                    />
-                  </div>
+                  <h2 className="truncate font-medium">{p.name}</h2>
                   <p className="text-xs text-muted-foreground">{p.category}</p>
                   <p className="pt-1 text-sm leading-relaxed text-muted-foreground">{p.description}</p>
                 </div>
               </div>
 
+              {c && <AccountStatus key={c.updated_at} provider={p.id} />}
+
               <div className="mt-auto flex items-center gap-2">
-                <Button
-                  variant={c ? "outline" : "default"}
-                  className="h-10 flex-1 rounded-full"
-                  onClick={() => setEditing(p)}
-                >
+                <Button variant={c ? "outline" : "default"} className="h-10 flex-1 rounded-full" onClick={() => setEditing(p)}>
                   {c ? (
                     <>
                       <span className="size-1.5 rounded-full bg-brand" /> Connected
-                      <span className="font-mono text-xs text-muted-foreground">••••{c.hint}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{c.key_hint}</span>
                     </>
                   ) : (
                     "Connect"
@@ -90,12 +92,8 @@ export function ConnectionsGrid() {
                     className="rounded-full"
                     title="Disconnect"
                     aria-label={`Disconnect ${p.name}`}
-                    onClick={() => {
-                      const next = { ...state }
-                      delete next[p.id]
-                      update(next)
-                      toast.success(`${p.name} disconnected`)
-                    }}
+                    disabled={busy}
+                    onClick={() => disconnect(p)}
                   >
                     <UnplugIcon />
                   </Button>
@@ -113,15 +111,11 @@ export function ConnectionsGrid() {
 
       <KeyDialog
         provider={editing}
-        current={editing ? state[editing.id] : undefined}
+        replacing={!!editing && byId.has(editing.id)}
         onClose={() => setEditing(null)}
-        onSave={(p, key) => {
-          update({
-            ...state,
-            [p.id]: { hint: key.slice(-4), enabled: state[p.id]?.enabled ?? true, connectedAt: new Date().toISOString() },
-          })
-          toast.success(`${p.name} connected`)
+        onSaved={() => {
           setEditing(null)
+          router.refresh()
         }}
       />
     </>
@@ -130,16 +124,32 @@ export function ConnectionsGrid() {
 
 function KeyDialog({
   provider,
-  current,
+  replacing,
   onClose,
-  onSave,
+  onSaved,
 }: {
   provider: Provider | null
-  current?: ConnectionState
+  replacing: boolean
   onClose: () => void
-  onSave: (p: Provider, key: string) => void
+  onSaved: () => void
 }) {
   const [key, setKey] = useState("")
+  const [busy, setBusy] = useState(false)
+
+  async function save(p: Provider) {
+    setBusy(true)
+    try {
+      await send<IntegrationAccount>("PUT", `/api/integrations/${p.id}`, { api_key: key })
+      setKey("")
+      toast.success(`${p.name} connected`)
+      onSaved()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Dialog
       open={!!provider}
@@ -156,16 +166,14 @@ function KeyDialog({
             <div className={cn("mb-2 flex size-10 items-center justify-center rounded-xl text-white", provider.tile)}>
               <provider.icon className="size-5" />
             </div>
-            <DialogTitle>{current ? `Replace ${provider.name} key` : `Connect ${provider.name}`}</DialogTitle>
+            <DialogTitle>{replacing ? `Replace ${provider.name} key` : `Connect ${provider.name}`}</DialogTitle>
             <DialogDescription>{provider.description}</DialogDescription>
           </DialogHeader>
           <form
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault()
-              if (key.trim().length < 8) return
-              onSave(provider, key.trim())
-              setKey("")
+              save(provider)
             }}
           >
             <div className="space-y-2">
@@ -182,15 +190,16 @@ function KeyDialog({
                 onChange={(e) => setKey(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                Lookups are not wired to the backend yet: only the last four characters are kept, in this browser.
+                Tested with {provider.name} first (free), then encrypted in your vault. It is never sent back to the browser.
               </p>
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={key.trim().length < 8}>
-                {current ? "Replace key" : "Connect"}
+              <Button type="submit" disabled={key.trim().length < 16 || busy}>
+                {busy && <Loader2Icon className="animate-spin" />}
+                {replacing ? "Replace key" : "Connect"}
               </Button>
             </DialogFooter>
           </form>

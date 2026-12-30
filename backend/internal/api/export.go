@@ -68,7 +68,9 @@ func actionLabel(a string) string {
 		"graph.entity_added":          "Graph entity added", "graph.entity_updated": "Graph entity updated",
 		"graph.entity_removed": "Graph entity removed", "graph.link_added": "Graph link added",
 		"graph.link_updated": "Graph link relabelled", "graph.link_removed": "Graph link removed",
-		"graph.type_added": "Graph type created", "graph.type_removed": "Graph type deleted",
+		"integration.connected": "Integration connected", "integration.disconnected": "Integration disconnected",
+		"evidence.breach_checked": "Checked for breaches",
+		"graph.type_added":        "Graph type created", "graph.type_removed": "Graph type deleted",
 	}
 	if l, ok := labels[a]; ok {
 		return l
@@ -86,7 +88,8 @@ Contents
   custody-log.jsonl    Chain-of-custody events for this case, one JSON object per line
   report.html          Printable chain-of-custody report
   evidence/            The evidence files, exactly as stored, plus
-                       <file>.metadata.json with embedded metadata (ExifTool)
+                       <file>.metadata.json with embedded metadata (ExifTool) and
+                       breach-check-<id>.json with the records a breach check found
   SHA256SUMS           SHA-256 of every file above
 
 Verifying this export
@@ -108,7 +111,8 @@ type exportArtifact struct {
 
 type exportEvidence struct {
 	Evidence
-	Files []exportArtifact `json:"files"`
+	Files        []exportArtifact `json:"files"`
+	BreachChecks []BreachCheck    `json:"breach_checks,omitempty"`
 }
 
 func (s *Server) exportCase(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +142,10 @@ func (s *Server) exportCase(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ee := exportEvidence{Evidence: e}
+		if ee.BreachChecks, err = s.loadBreachChecks(ctx, e.ID); err != nil {
+			writeErr(w, err)
+			return
+		}
 		for _, a := range arts {
 			ee.Files = append(ee.Files, exportArtifact{Artifact: a,
 				Path: fmt.Sprintf("evidence/E%03d/%s", e.Number, a.Filename)})
@@ -238,6 +246,21 @@ func (s *Server) exportCase(w http.ResponseWriter, r *http.Request) {
 			sums[a.Path] = a.SHA256 // the recorded hash: verification exposes any mismatch
 			if got != a.SHA256 {
 				warnings = append(warnings, fmt.Sprintf("%s: recorded %s, exported bytes hash to %s", a.Path, a.SHA256, got))
+			}
+		}
+		for _, c := range e.BreachChecks {
+			if c.RecordsSHA256 == "" {
+				continue
+			}
+			// Same bytes as hashed in the custody log's evidence.breach_checked event.
+			b, err := s.vaultBytes(ctx, c.RecordsSHA256)
+			if err != nil {
+				slog.Error("export aborted", "breach_check", c.ID, "err", err)
+				panic(http.ErrAbortHandler)
+			}
+			if err := addBytes(fmt.Sprintf("evidence/E%03d/breach-check-%s.json", e.Number, c.ID), b, true); err != nil {
+				slog.Error("export", "err", err)
+				return
 			}
 		}
 		metas, err := s.loadFileMetadata(ctx, e.ID)

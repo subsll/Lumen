@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
       "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" },
     },
   },
+  async redirects() {
+    return [{ source: "/connections", destination: "/integrations", permanent: false }]
+  },
   // In Docker, Caddy routes /api to the Go API before requests reach Next.js.
   // This rewrite only matters for `npm run dev` without the proxy.
   async rewrites() {

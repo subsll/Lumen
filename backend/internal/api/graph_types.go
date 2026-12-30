@@ -21,7 +21,7 @@ var (
 	typeColors = keySet(`neutral red orange green teal blue violet pink`)
 	// Names of the built-in kinds, which a custom type may not reuse.
 	reservedTypeNames = map[string]bool{
-		"evidence": true, "person": true, "account": true, "organization": true, "organisation": true,
+		"evidence": true, "breach": true, "person": true, "account": true, "organization": true, "organisation": true,
 		"domain": true, "email": true, "email address": true, "phone": true, "phone number": true,
 		"location": true, "other": true, "custom": true,
 	}

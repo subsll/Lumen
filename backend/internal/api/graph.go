@@ -24,7 +24,7 @@ const (
 type GraphNode struct {
 	ID         string  `json:"id"`
 	EvidenceID *string `json:"evidence_id"`
-	// "evidence", a built-in entity kind, or the ID of a custom type.
+	// "evidence", "breach", a built-in entity kind, or the ID of a custom type.
 	Kind   string  `json:"kind"`
 	Label  string  `json:"label"`
 	Notes  string  `json:"notes"`
@@ -36,6 +36,8 @@ type GraphNode struct {
 	EvidenceKind    string `json:"evidence_kind,omitempty"`
 	Source          string `json:"source,omitempty"`
 	IntegrityStatus string `json:"integrity_status,omitempty"`
+	// Breach nodes only.
+	Breach *GraphBreach `json:"breach,omitempty"`
 }
 
 type GraphLink struct {
@@ -43,12 +45,16 @@ type GraphLink struct {
 	SourceID string `json:"source_id"`
 	TargetID string `json:"target_id"`
 	Label    string `json:"label"`
+	// Derived links follow from breach checks: they are not stored or editable.
+	Derived bool `json:"derived,omitempty" db:"-"`
 }
 
 type Graph struct {
 	Nodes []GraphNode `json:"nodes"`
 	Links []GraphLink `json:"links"`
 	Types []GraphType `json:"types"`
+	// BreachesOmitted is how many smaller breaches did not get a node.
+	BreachesOmitted int `json:"breaches_omitted"`
 }
 
 // graphWritable refuses changes to the graph of an archived case.
@@ -100,23 +106,20 @@ func (s *Server) getGraph(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if len(missing) > 0 {
-			var maxY *float64
-			if err := tx.QueryRow(ctx, `SELECT max(y) FROM graph_nodes WHERE case_id=$1 AND NOT hidden`, id).Scan(&maxY); err != nil {
-				return err
-			}
-			top := 0.0
-			if maxY != nil {
-				top = *maxY + 180
-			}
-			for i, eid := range missing {
-				x, y := float64(i%4)*300, top+float64(i/4)*150
-				if _, err := tx.Exec(ctx, `INSERT INTO graph_nodes (id, case_id, evidence_id, kind, x, y)
-					VALUES ($1,$2,$3,'evidence',$4,$5) ON CONFLICT (evidence_id) DO NOTHING`,
-					uuid.NewString(), id, eid, x, y); err != nil {
-					return err
-				}
-			}
+		if err := placeNodes(ctx, tx, id, len(missing), func(i int, x, y float64) error {
+			_, err := tx.Exec(ctx, `INSERT INTO graph_nodes (id, case_id, evidence_id, kind, x, y)
+				VALUES ($1,$2,$3,'evidence',$4,$5) ON CONFLICT (evidence_id) DO NOTHING`,
+				uuid.NewString(), id, missing[i], x, y)
+			return err
+		}); err != nil {
+			return err
+		}
+		breaches, err := loadGraphBreaches(ctx, tx, id, caseRef)
+		if err != nil {
+			return err
+		}
+		if g.BreachesOmitted, err = addBreachNodes(ctx, tx, id, breaches); err != nil {
+			return err
 		}
 
 		rows, err = tx.Query(ctx, `SELECT n.id, n.evidence_id, COALESCE(n.type_id::text, n.kind), COALESCE(e.title, n.label), n.notes, n.x, n.y, n.hidden,
@@ -138,6 +141,9 @@ func (s *Server) getGraph(w http.ResponseWriter, r *http.Request) {
 			if n.EvidenceID != nil {
 				n.ExhibitRef = exhibitRef(caseRef, number)
 			}
+			if n.Kind == "breach" {
+				n.Breach = breaches[n.Label]
+			}
 			g.Nodes = append(g.Nodes, n)
 		}
 		if err := rows.Err(); err != nil {
@@ -150,6 +156,7 @@ func (s *Server) getGraph(w http.ResponseWriter, r *http.Request) {
 		if g.Links, err = pgx.CollectRows(rows, pgx.RowToStructByPos[GraphLink]); err != nil {
 			return err
 		}
+		g.Links = append(g.Links, breachLinks(g.Nodes, g.Links)...)
 		g.Types, err = listGraphTypes(ctx, tx)
 		return err
 	})
@@ -301,11 +308,11 @@ func (s *Server) updateGraphNode(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if in.Hidden != nil {
-			if n.EvidenceID == nil {
-				return badRequest("only evidence can be hidden; remove an entity instead")
+			if n.EvidenceID == nil && n.Kind.Kind != "breach" {
+				return badRequest("only evidence and breaches can be hidden; remove an entity instead")
 			}
 			if *in.Hidden {
-				return badRequest("use DELETE to take evidence off the graph")
+				return badRequest("use DELETE to take it off the graph")
 			}
 			if _, err := tx.Exec(ctx, `UPDATE graph_nodes SET hidden=false WHERE id=$1`, id); err != nil {
 				return err
@@ -321,6 +328,9 @@ func (s *Server) updateGraphNode(w http.ResponseWriter, r *http.Request) {
 		}
 		if n.EvidenceID != nil {
 			return badRequest("an evidence node takes its name from the exhibit")
+		}
+		if n.Kind.Kind == "breach" {
+			return badRequest("a breach node takes its name from the breach check")
 		}
 		changed := map[string]map[string]string{}
 		if in.Kind != nil {
@@ -368,7 +378,7 @@ func (s *Server) updateGraphNode(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// deleteGraphNode removes an entity, or takes evidence off the canvas. Either
+// deleteGraphNode removes an entity, or takes evidence or a breach off the canvas. Either
 // way the node's links go with it, and each removal is recorded.
 func (s *Server) deleteGraphNode(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
@@ -388,7 +398,7 @@ func (s *Server) deleteGraphNode(w http.ResponseWriter, r *http.Request) {
 		if err := s.removeLinks(ctx, tx, n.CaseID, `source_id=$1 OR target_id=$1`, id); err != nil {
 			return err
 		}
-		if n.EvidenceID != nil {
+		if n.EvidenceID != nil || n.Kind.Kind == "breach" {
 			_, err := tx.Exec(ctx, `UPDATE graph_nodes SET hidden=true WHERE id=$1`, id)
 			return err
 		}

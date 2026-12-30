@@ -124,8 +124,8 @@ export function SearchCommand() {
                 <CommandItem onSelect={() => go("/evidence")}>
                   <FileIcon /> Evidence
                 </CommandItem>
-                <CommandItem onSelect={() => go("/connections")}>
-                  <PlugIcon /> Connections
+                <CommandItem onSelect={() => go("/integrations")}>
+                  <PlugIcon /> Integrations
                 </CommandItem>
                 <CommandItem onSelect={() => go("/custody")}>
                   <LinkIcon /> Chain of custody

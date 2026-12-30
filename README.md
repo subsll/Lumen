@@ -33,7 +33,8 @@ custody, from the moment it is collected to the moment it is handed over.
   [Melious](https://melious.ai), an EU-only inference API. See [AI summaries](#ai-summaries).
 - **Case graph.** Lay out a case's evidence next to people, accounts, organisations, domains, email
   addresses, phone numbers and locations, and link them. Add your own node types, such as vehicles or
-  crypto wallets, with an icon and colour. Every link and removal is recorded in the chain of custody.
+  crypto wallets, with an icon and colour. Breaches found by breach checks appear on it too, linked to
+  the exhibits they were found through, and each type can be shown or hidden. Every link and removal is recorded in the chain of custody.
 - **Monitors.** Watch web pages and file URLs for changes, removal and return from a collector
   server you deploy, with in-app alerts. See [Monitors and the collector](#monitors-and-the-collector).
 - **Chain of custody.** Every action, including views and downloads, is an append-only event whose
@@ -46,9 +47,9 @@ custody, from the moment it is collected to the moment it is handed over.
   [Security keys](#security-keys).
 - **Search** across cases, evidence, URLs, filenames and hashes (⌘K). Tables can be sorted,
   filtered and have their columns chosen. Light and dark themes.
-- **Connections (preview).** A page for OSINT sources such as Have I Been Pwned, DeHashed,
-  Intelligence X, Shodan, Hunter and VirusTotal. In this release it only stores your API keys in
-  the browser; queries from Lumen come later.
+- **Integrations.** Connect outside sources with your own API key. The first is
+  [DeHashed](https://dehashed.com): check email addresses and domains from your evidence for known
+  breaches. See [Integrations](#integrations).
 
 ## Quick start
 
@@ -119,6 +120,21 @@ button.
 - Every summary is kept, append-only, with the model, token counts and the SHA-256 of exactly
   what was sent. Setting or removing the key and every summary are recorded in the chain of custody.
 - A summary is an investigator's aid, not evidence: it is shown next to the exhibit, never inside it.
+
+## Integrations
+
+Under **Integrations**, connect DeHashed with an API key from an account that has a search
+subscription. Each exhibit then has a **Breach check** card. It lists the email addresses and
+domains found in the exhibit's details and readable text, and you can type in others.
+
+- Nothing is checked automatically. Each check sends only the address or domain you pick to
+  DeHashed and costs one search credit.
+- Lumen shows which breaches matched and the leaked records: email addresses, names, phone numbers,
+  addresses and so on. They are personal data, so they are encrypted in the vault. Passwords and
+  password hashes are never shown or stored, only mentioned as leaked.
+- One check reads up to 10,000 records. Lumen tells you when a domain has more than that.
+- Every check is kept, append-only, recorded in the chain of custody and included in the case
+  export, records included. The API key is encrypted in the vault.
 
 ## Monitors and the collector
 
@@ -281,7 +297,7 @@ ports in a `docker-compose.override.yml` or run the whole stack with `docker com
   (usernames, timestamps, creation dates and data embedded in the page)
 - Rotating investigation accounts per platform on the collector, with realistic browser fingerprints
 - Live browser view of the collector
-- Queries to the OSINT sources on the Connections page
+- More integrations: Have I Been Pwned, Intelligence X, Shodan, Hunter and VirusTotal
 - RFC 3161 trusted timestamps for evidence hashes and custody head hashes
 - WARC output for web captures
 - PDF chain-of-custody report

@@ -47,7 +47,7 @@ export const NAV = [
   { href: "/cases", label: "Cases", icon: FolderIcon },
   { href: "/evidence", label: "Evidence", icon: LayersIcon },
   { href: "/monitors", label: "Monitors", icon: RadarIcon },
-  { href: "/connections", label: "Connections", icon: PlugIcon },
+  { href: "/integrations", label: "Integrations", icon: PlugIcon },
   { href: "/custody", label: "Chain of Custody", icon: LinkIcon },
 ]
 

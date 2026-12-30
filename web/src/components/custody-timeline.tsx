@@ -4,6 +4,7 @@ import {
   BellRingIcon,
   BotIcon,
   CameraIcon,
+  DatabaseZapIcon,
   DownloadIcon,
   EyeIcon,
   FilePlusIcon,
@@ -13,6 +14,7 @@ import {
   LockIcon,
   LockOpenIcon,
   PencilIcon,
+  PlugIcon,
   RadarIcon,
   ServerIcon,
   SettingsIcon,
@@ -53,6 +55,9 @@ const ICONS: Record<string, { icon: LucideIcon; tone?: string }> = {
   "evidence.recaptured": { icon: CameraIcon, tone: "text-primary" },
   "evidence.ai_summarized": { icon: SparklesIcon, tone: "text-violet-600 dark:text-violet-400" },
   "ai.key_set": { icon: BotIcon },
+  "evidence.breach_checked": { icon: DatabaseZapIcon, tone: "text-violet-600 dark:text-violet-400" },
+  "integration.connected": { icon: PlugIcon },
+  "integration.disconnected": { icon: PlugIcon },
   "evidence.collected": { icon: RadarIcon, tone: "text-primary" },
   "monitor.created": { icon: RadarIcon },
   "monitor.updated": { icon: RadarIcon },
@@ -107,6 +112,12 @@ function summary(e: CustodyEvent): string | null {
       return String(d.final_url ?? "")
     case "evidence.ai_summarized":
       return `${d.model} via Melious · ${Number(d.input_chars).toLocaleString("en-US")} characters sent · input SHA-256 ${shortHash(String(d.input_sha256), 16)}`
+    case "evidence.breach_checked":
+      return `${d.selector} via DeHashed · ${Number(d.records).toLocaleString("en-US")} records in ${d.sources} sources`
+    case "integration.connected":
+      return `${d.provider} · key ${d.key_hint}`
+    case "integration.disconnected":
+      return String(d.provider ?? "")
     case "ai.key_set":
       return `Key ${d.key_hint}`
     case "evidence.collected":

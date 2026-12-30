@@ -124,6 +124,47 @@ export interface AiStatus {
   model: string
 }
 
+/** A connected integration. Its API key stays in the vault and is never sent to the browser. */
+export interface Integration {
+  provider: string
+  key_hint: string
+  updated_at: string
+}
+
+export interface IntegrationAccount {
+  search_access: boolean
+  search_credits: number
+}
+
+export interface Selector {
+  type: "email" | "domain"
+  value: string
+}
+
+export interface BreachCheck {
+  id: string
+  evidence_id: string
+  provider: string
+  selector_type: Selector["type"]
+  selector: string
+  /** Records the provider reports, and how many of them were read. */
+  total: number
+  records_read: number
+  /** Different addresses at the domain (domains only). */
+  accounts: number
+  sources: { name: string; records: number; exposed: string[] }[]
+  /** Empty when no records are kept for this check. */
+  records_sha256: string
+  created_at: string
+}
+
+export interface BreachRecord {
+  source: string
+  fields: Record<string, string[]>
+  /** Data the record holds that Lumen does not keep, such as "password". */
+  withheld?: string[]
+}
+
 export interface AiModel {
   id: string
   owned_by: string
@@ -266,7 +307,7 @@ export interface GraphType {
 export interface GraphNode {
   id: string
   evidence_id: string | null
-  /** "evidence", a built-in kind, or the id of a custom type. */
+  /** "evidence", "breach", a built-in kind, or the id of a custom type. */
   kind: string
   label: string
   notes: string
@@ -277,6 +318,22 @@ export interface GraphNode {
   evidence_kind?: "file" | "web_capture"
   source?: string
   integrity_status?: IntegrityStatus
+  breach?: GraphBreach
+}
+
+/** A leaked source, and the breach checks in this case that matched it. */
+export interface GraphBreach {
+  exposed: string[]
+  checks: {
+    check_id: string
+    evidence_id: string
+    exhibit_ref: string
+    selector: string
+    records: number
+    /** The records themselves were kept and can be shown. */
+    has_records: boolean
+    checked_at: string
+  }[]
 }
 
 export interface GraphLink {
@@ -284,12 +341,16 @@ export interface GraphLink {
   source_id: string
   target_id: string
   label: string
+  /** Follows from a breach check, so it cannot be edited. */
+  derived?: boolean
 }
 
 export interface CaseGraph {
   nodes: GraphNode[]
   links: GraphLink[]
   types: GraphType[]
+  /** Smaller breaches that did not get a node. */
+  breaches_omitted: number
 }
 
 export type MonitorOutcome = "baseline" | "unchanged" | "changed" | "removed" | "restored" | "inconclusive" | "error"

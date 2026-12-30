@@ -8,6 +8,8 @@ import {
   CarIcon,
   CircleDotIcon,
   CreditCardIcon,
+  DatabaseZapIcon,
+  FileIcon,
   FileTextIcon,
   FlagIcon,
   GlobeIcon,
@@ -53,6 +55,10 @@ export const BUILT_IN_KINDS: KindStyle[] = [
   { value: "location", label: "Location", icon: MapPinIcon, tile: NEUTRAL },
   { value: "other", label: "Other", icon: CircleDotIcon, tile: NEUTRAL },
 ]
+
+/** Kinds Lumen adds itself; an investigator cannot pick these for an entity. */
+export const EVIDENCE_KIND: KindStyle = { value: "evidence", label: "Evidence", icon: FileIcon, tile: "bg-muted/50" }
+export const BREACH_KIND: KindStyle = { value: "breach", label: "Breach", icon: DatabaseZapIcon, tile: "bg-red-600 text-white" }
 
 // Keys must match typeIcons and typeColors in backend/internal/api/graph_types.go.
 export const TYPE_ICONS: Record<string, LucideIcon> = {
