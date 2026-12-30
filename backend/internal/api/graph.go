@@ -24,12 +24,13 @@ const (
 type GraphNode struct {
 	ID         string  `json:"id"`
 	EvidenceID *string `json:"evidence_id"`
-	Kind       string  `json:"kind"`
-	Label      string  `json:"label"`
-	Notes      string  `json:"notes"`
-	X          float64 `json:"x"`
-	Y          float64 `json:"y"`
-	Hidden     bool    `json:"hidden"`
+	// "evidence", a built-in entity kind, or the ID of a custom type.
+	Kind   string  `json:"kind"`
+	Label  string  `json:"label"`
+	Notes  string  `json:"notes"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Hidden bool    `json:"hidden"`
 	// Evidence nodes only: what the exhibit is.
 	ExhibitRef      string `json:"exhibit_ref,omitempty"`
 	EvidenceKind    string `json:"evidence_kind,omitempty"`
@@ -47,6 +48,7 @@ type GraphLink struct {
 type Graph struct {
 	Nodes []GraphNode `json:"nodes"`
 	Links []GraphLink `json:"links"`
+	Types []GraphType `json:"types"`
 }
 
 // graphWritable refuses changes to the graph of an archived case.
@@ -117,7 +119,7 @@ func (s *Server) getGraph(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		rows, err = tx.Query(ctx, `SELECT n.id, n.evidence_id, n.kind, COALESCE(e.title, n.label), n.notes, n.x, n.y, n.hidden,
+		rows, err = tx.Query(ctx, `SELECT n.id, n.evidence_id, COALESCE(n.type_id::text, n.kind), COALESCE(e.title, n.label), n.notes, n.x, n.y, n.hidden,
 				COALESCE(e.number, 0), COALESCE(e.kind, ''), COALESCE(NULLIF(e.url, ''), e.source, ''), COALESCE(e.integrity_status, '')
 			FROM graph_nodes n LEFT JOIN evidence e ON e.id = n.evidence_id
 			WHERE n.case_id=$1 ORDER BY n.created_at, e.number NULLS LAST, n.id`, id)
@@ -145,7 +147,10 @@ func (s *Server) getGraph(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		g.Links, err = pgx.CollectRows(rows, pgx.RowToStructByPos[GraphLink])
+		if g.Links, err = pgx.CollectRows(rows, pgx.RowToStructByPos[GraphLink]); err != nil {
+			return err
+		}
+		g.Types, err = listGraphTypes(ctx, tx)
 		return err
 	})
 	if err != nil {
@@ -217,9 +222,6 @@ func (s *Server) addGraphNode(w http.ResponseWriter, r *http.Request) {
 	}
 	n := GraphNode{ID: uuid.NewString(), Kind: in.Kind, Label: cleanText(in.Label, maxLabel), Notes: cleanText(in.Notes, maxNotes), X: in.X, Y: in.Y}
 	switch {
-	case !entityKinds[n.Kind]:
-		writeErr(w, badRequest("unknown entity kind %q", in.Kind))
-		return
 	case n.Label == "":
 		writeErr(w, badRequest("an entity needs a name"))
 		return
@@ -232,12 +234,16 @@ func (s *Server) addGraphNode(w http.ResponseWriter, r *http.Request) {
 		if err := graphWritable(ctx, tx, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO graph_nodes (id, case_id, kind, label, notes, x, y) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-			n.ID, id, n.Kind, n.Label, n.Notes, n.X, n.Y); err != nil {
+		k, err := resolveKind(ctx, tx, in.Kind)
+		if err != nil {
 			return err
 		}
-		_, err := s.record(ctx, tx, eventInput{CaseID: id, Action: "graph.entity_added", Details: map[string]string{
-			"node_id": n.ID, "kind": n.Kind, "label": n.Label, "notes": n.Notes,
+		if _, err := tx.Exec(ctx, `INSERT INTO graph_nodes (id, case_id, kind, type_id, label, notes, x, y) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			n.ID, id, k.Kind, k.TypeID, n.Label, n.Notes, n.X, n.Y); err != nil {
+			return err
+		}
+		_, err = s.record(ctx, tx, eventInput{CaseID: id, Action: "graph.entity_added", Details: map[string]string{
+			"node_id": n.ID, "kind": k.Name, "label": n.Label, "notes": n.Notes,
 		}})
 		return err
 	})
@@ -251,7 +257,7 @@ func (s *Server) addGraphNode(w http.ResponseWriter, r *http.Request) {
 type nodeRow struct {
 	CaseID     string
 	EvidenceID *string
-	Kind       string
+	Kind       nodeKind
 	Label      string
 	Notes      string
 	Hidden     bool
@@ -259,9 +265,9 @@ type nodeRow struct {
 
 func loadNode(ctx context.Context, tx pgx.Tx, id string) (nodeRow, error) {
 	var n nodeRow
-	err := tx.QueryRow(ctx, `SELECT n.case_id, n.evidence_id, n.kind, COALESCE(e.title, n.label), n.notes, n.hidden
-		FROM graph_nodes n LEFT JOIN evidence e ON e.id = n.evidence_id WHERE n.id=$1 FOR UPDATE OF n`, id).
-		Scan(&n.CaseID, &n.EvidenceID, &n.Kind, &n.Label, &n.Notes, &n.Hidden)
+	err := tx.QueryRow(ctx, `SELECT n.case_id, n.evidence_id, n.kind, n.type_id, COALESCE(t.name, n.kind), COALESCE(e.title, n.label), n.notes, n.hidden
+		FROM graph_nodes n LEFT JOIN evidence e ON e.id = n.evidence_id LEFT JOIN graph_types t ON t.id = n.type_id WHERE n.id=$1 FOR UPDATE OF n`, id).
+		Scan(&n.CaseID, &n.EvidenceID, &n.Kind.Kind, &n.Kind.TypeID, &n.Kind.Name, &n.Label, &n.Notes, &n.Hidden)
 	return n, err
 }
 
@@ -317,12 +323,16 @@ func (s *Server) updateGraphNode(w http.ResponseWriter, r *http.Request) {
 			return badRequest("an evidence node takes its name from the exhibit")
 		}
 		changed := map[string]map[string]string{}
-		if in.Kind != nil && *in.Kind != n.Kind {
-			if !entityKinds[*in.Kind] {
-				return badRequest("unknown entity kind %q", *in.Kind)
+		if in.Kind != nil {
+			k, err := resolveKind(ctx, tx, *in.Kind)
+			if err != nil {
+				return err
 			}
-			changed["kind"] = map[string]string{"from": n.Kind, "to": *in.Kind}
-			n.Kind = *in.Kind
+			// Names are unique across built-in and custom types.
+			if k.Name != n.Kind.Name {
+				changed["kind"] = map[string]string{"from": n.Kind.Name, "to": k.Name}
+				n.Kind = k
+			}
 		}
 		if in.Label != nil {
 			label := cleanText(*in.Label, maxLabel)
@@ -343,7 +353,7 @@ func (s *Server) updateGraphNode(w http.ResponseWriter, r *http.Request) {
 		if len(changed) == 0 {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE graph_nodes SET kind=$1, label=$2, notes=$3 WHERE id=$4`, n.Kind, n.Label, n.Notes, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE graph_nodes SET kind=$1, type_id=$2, label=$3, notes=$4 WHERE id=$5`, n.Kind.Kind, n.Kind.TypeID, n.Label, n.Notes, id); err != nil {
 			return err
 		}
 		_, err = s.record(ctx, tx, eventInput{CaseID: n.CaseID, Action: "graph.entity_updated", Details: map[string]any{
@@ -386,7 +396,7 @@ func (s *Server) deleteGraphNode(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		_, err = s.record(ctx, tx, eventInput{CaseID: n.CaseID, Action: "graph.entity_removed", Details: map[string]string{
-			"node_id": id, "kind": n.Kind, "label": n.Label,
+			"node_id": id, "kind": n.Kind.Name, "label": n.Label,
 		}})
 		return err
 	})

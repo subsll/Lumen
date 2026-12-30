@@ -21,6 +21,7 @@ import {
   ShieldCheckIcon,
   SparklesIcon,
   StickyNoteIcon,
+  TagIcon,
   UnlinkIcon,
   UserMinusIcon,
   UserPlusIcon,
@@ -44,6 +45,8 @@ const ICONS: Record<string, { icon: LucideIcon; tone?: string }> = {
   "graph.link_added": { icon: Share2Icon },
   "graph.link_updated": { icon: PencilIcon },
   "graph.link_removed": { icon: UnlinkIcon },
+  "graph.type_added": { icon: TagIcon },
+  "graph.type_removed": { icon: TagIcon },
   "case.exported": { icon: ArchiveIcon, tone: "text-violet-600 dark:text-violet-400" },
   "evidence.registered": { icon: FilePlusIcon, tone: "text-primary" },
   "evidence.captured": { icon: CameraIcon, tone: "text-primary" },
@@ -84,6 +87,9 @@ function summary(e: CustodyEvent): string | null {
     case "graph.entity_added":
     case "graph.entity_removed":
       return `${d.label} (${d.kind})`
+    case "graph.type_added":
+    case "graph.type_removed":
+      return String(d.name ?? "")
     case "graph.entity_updated":
       return `${d.label} · changed: ${Object.keys((d.changes as object) ?? {}).join(", ")}`
     case "graph.link_added":

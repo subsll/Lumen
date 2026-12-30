@@ -2,7 +2,7 @@
 
 import "@xyflow/react/dist/style.css"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import {
   Background,
@@ -29,23 +29,15 @@ import {
 } from "@xyflow/react"
 import {
   ArrowUpRightIcon,
-  AtSignIcon,
-  Building2Icon,
-  CircleDotIcon,
   EyeIcon,
   FileIcon,
   GlobeIcon,
   Loader2Icon,
-  MailIcon,
-  MapPinIcon,
   MaximizeIcon,
   MinimizeIcon,
-  type LucideIcon,
-  PhoneIcon,
   PlusIcon,
   LocateFixedIcon,
   Trash2Icon,
-  UserIcon,
   XIcon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -53,6 +45,7 @@ import {
 import { toast } from "sonner"
 
 import { IntegrityBadge } from "@/components/badges"
+import { GraphTypeDialog } from "@/components/graph-type-dialog"
 import { PlatformIcon } from "@/components/platform-icon"
 import { Button } from "@/components/ui/button"
 import {
@@ -78,21 +71,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { get, send } from "@/lib/client"
+import { BUILT_IN_KINDS, customKind, type KindStyle } from "@/lib/graph-types"
 import { detectPlatform } from "@/lib/platforms"
-import type { CaseGraph, EntityKind, GraphLink, GraphNode } from "@/lib/types"
+import type { CaseGraph, GraphLink, GraphNode } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-const ENTITY_KINDS: { value: EntityKind; label: string; icon: LucideIcon }[] = [
-  { value: "person", label: "Person", icon: UserIcon },
-  { value: "account", label: "Account", icon: AtSignIcon },
-  { value: "organization", label: "Organization", icon: Building2Icon },
-  { value: "domain", label: "Domain", icon: GlobeIcon },
-  { value: "email", label: "Email address", icon: MailIcon },
-  { value: "phone", label: "Phone number", icon: PhoneIcon },
-  { value: "location", label: "Location", icon: MapPinIcon },
-  { value: "other", label: "Other", icon: CircleDotIcon },
-]
-const entityKind = (k: string) => ENTITY_KINDS.find((e) => e.value === k) ?? ENTITY_KINDS[ENTITY_KINDS.length - 1]
+/** Every type a node can have: the built-in ones, then the investigator's own. */
+const KindsContext = createContext<KindStyle[]>(BUILT_IN_KINDS)
+const OTHER = BUILT_IN_KINDS[BUILT_IN_KINDS.length - 1]
+const findKind = (kinds: KindStyle[], k: string) => kinds.find((e) => e.value === k) ?? OTHER
 
 type GNode = Node<{ node: GraphNode }, "item">
 type GEdge = Edge<{ label: string }, "floating">
@@ -116,19 +103,21 @@ function toFlowEdge(l: GraphLink): GEdge {
 // ---- nodes ----
 
 function NodeIcon({ node }: { node: GraphNode }) {
+  const kinds = useContext(KindsContext)
   if (node.kind === "evidence") {
     const platform = node.evidence_kind === "web_capture" ? detectPlatform(node.source) : null
     if (platform) return <PlatformIcon platform={platform} className="size-5" />
     const Icon = node.evidence_kind === "web_capture" ? GlobeIcon : FileIcon
     return <Icon className="size-5" />
   }
-  const Icon = entityKind(node.kind).icon
+  const Icon = findKind(kinds, node.kind).icon
   return <Icon className="size-5" />
 }
 
 function ItemNode({ data, selected }: NodeProps<GNode>) {
   const n = data.node
-  const subtitle = n.kind === "evidence" ? n.exhibit_ref : entityKind(n.kind).label
+  const k = findKind(useContext(KindsContext), n.kind)
+  const subtitle = n.kind === "evidence" ? n.exhibit_ref : k.label
   return (
     <div
       className={cn(
@@ -140,7 +129,7 @@ function ItemNode({ data, selected }: NodeProps<GNode>) {
       <div
         className={cn(
           "flex size-10 shrink-0 items-center justify-center rounded-lg border",
-          n.kind === "evidence" ? "bg-muted/50" : "bg-foreground text-background",
+          n.kind === "evidence" ? "bg-muted/50" : k.tile,
         )}
       >
         <NodeIcon node={n} />
@@ -237,6 +226,7 @@ function NodeInspector({
   onRemove: () => void
   onClose: () => void
 }) {
+  const kinds = useContext(KindsContext)
   const [kind, setKind] = useState(node.kind)
   const [label, setLabel] = useState(node.label)
   const [notes, setNotes] = useState(node.notes)
@@ -259,7 +249,7 @@ function NodeInspector({
 
   return (
     <InspectorShell
-      eyebrow={isEvidence ? node.exhibit_ref : entityKind(node.kind).label}
+      eyebrow={isEvidence ? node.exhibit_ref : findKind(kinds, node.kind).label}
       title={isEvidence ? "Evidence" : "Entity"}
       onClose={onClose}
     >
@@ -267,7 +257,7 @@ function NodeInspector({
         <div
           className={cn(
             "flex size-12 shrink-0 items-center justify-center rounded-xl border",
-            isEvidence ? "bg-muted/50" : "bg-foreground text-background",
+            isEvidence ? "bg-muted/50" : findKind(kinds, kind).tile,
           )}
         >
           <NodeIcon node={{ ...node, kind }} />
@@ -301,12 +291,12 @@ function NodeInspector({
         <FieldGroup className="gap-4">
           <Field>
             <FieldLabel>Type</FieldLabel>
-            <Select value={kind} onValueChange={(v) => setKind(v as EntityKind)} disabled={readOnly}>
+            <Select value={kind} onValueChange={setKind} disabled={readOnly}>
               <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ENTITY_KINDS.map((k) => (
+                {kinds.map((k) => (
                   <SelectItem key={k.value} value={k.value}>
                     {k.label}
                   </SelectItem>
@@ -448,14 +438,13 @@ function AddEntityDialog({
   onOpenChange,
   onCreate,
 }: {
-  kind: EntityKind | null
+  kind: KindStyle | null
   onOpenChange: (open: boolean) => void
-  onCreate: (kind: EntityKind, label: string, notes: string) => Promise<void>
+  onCreate: (kind: string, label: string, notes: string) => Promise<void>
 }) {
   const [label, setLabel] = useState("")
   const [notes, setNotes] = useState("")
   const [busy, setBusy] = useState(false)
-  const k = kind ? entityKind(kind) : null
 
   return (
     <Dialog
@@ -475,7 +464,7 @@ function AddEntityDialog({
             if (!kind || !label.trim()) return
             setBusy(true)
             try {
-              await onCreate(kind, label, notes)
+              await onCreate(kind.value, label, notes)
               setLabel("")
               setNotes("")
             } finally {
@@ -485,7 +474,7 @@ function AddEntityDialog({
           className="grid gap-4"
         >
           <DialogHeader>
-            <DialogTitle>Add {k?.label.toLowerCase()}</DialogTitle>
+            <DialogTitle>Add to the graph{kind && `: ${kind.label}`}</DialogTitle>
             <DialogDescription>Entities are your interpretation, not evidence. Adding one is recorded in the chain of custody.</DialogDescription>
           </DialogHeader>
           <FieldGroup className="gap-4">
@@ -536,7 +525,8 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
   const [error, setError] = useState<string | null>(null)
   const [nodes, setNodes, onNodesChange] = useNodesState<GNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<GEdge>([])
-  const [adding, setAdding] = useState<EntityKind | null>(null)
+  const [adding, setAdding] = useState<KindStyle | null>(null)
+  const [typesOpen, setTypesOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
 
   const load = useCallback(async () => {
@@ -563,6 +553,7 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
     return () => window.removeEventListener("keydown", onKey)
   }, [fullscreen])
 
+  const kinds = useMemo(() => [...BUILT_IN_KINDS, ...(graph?.types ?? []).map(customKind)], [graph?.types])
   const byId = useMemo(() => new Map(graph?.nodes.map((n) => [n.id, n])), [graph])
   const hidden = useMemo(() => graph?.nodes.filter((n) => n.hidden) ?? [], [graph])
   // The side panel follows React Flow's own selection: exactly one node or one link.
@@ -591,7 +582,7 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
     return { x: Math.round(p.x - 128 + step), y: Math.round(p.y - 32 + step) }
   }
 
-  async function createEntity(kind: EntityKind, label: string, notes: string) {
+  async function createEntity(kind: string, label: string, notes: string) {
     try {
       const pos = viewportCenter()
       const n = await send<GraphNode>("POST", `/api/cases/${caseId}/graph/nodes`, { kind, label, notes, ...pos })
@@ -623,6 +614,7 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
       setGraph(
         (g) =>
           g && {
+            ...g,
             nodes: n.evidence_id ? g.nodes.map((x) => (x.id === id ? { ...x, hidden: true } : x)) : g.nodes.filter((x) => x.id !== id),
             links: g.links.filter((l) => l.source_id !== id && l.target_id !== id),
           },
@@ -656,6 +648,7 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
   }
 
   return (
+    <KindsContext.Provider value={kinds}>
     <div
       data-graph={caseId}
       className={cn(
@@ -736,13 +729,17 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
                       <PlusIcon /> Add entity
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent side="top" align="start" className="w-52">
+                  <DropdownMenuContent side="top" align="start" className="max-h-(--radix-dropdown-menu-content-available-height) w-52 overflow-y-auto">
                     <DropdownMenuLabel>Add to the graph</DropdownMenuLabel>
-                    {ENTITY_KINDS.map((k) => (
-                      <DropdownMenuItem key={k.value} onSelect={() => setAdding(k.value)}>
-                        <k.icon /> {k.label}
+                    {kinds.map((k) => (
+                      <DropdownMenuItem key={k.value} onSelect={() => setAdding(k)}>
+                        <k.icon /> <span className="truncate">{k.label}</span>
                       </DropdownMenuItem>
                     ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => setTypesOpen(true)}>
+                      <PlusIcon /> New type…
+                    </DropdownMenuItem>
                     {hidden.length > 0 && (
                       <>
                         <DropdownMenuSeparator />
@@ -812,7 +809,20 @@ function GraphCanvas({ caseId, readOnly }: { caseId: string; readOnly: boolean }
       )}
 
       <AddEntityDialog kind={adding} onOpenChange={(o) => !o && setAdding(null)} onCreate={createEntity} />
+      <GraphTypeDialog
+        open={typesOpen}
+        types={graph?.types ?? []}
+        onOpenChange={setTypesOpen}
+        onCreated={(t) => {
+          setGraph((g) => g && { ...g, types: [...g.types, t].sort((a, b) => a.name.localeCompare(b.name)) })
+          setTypesOpen(false)
+          // Straight on to adding the first node of the new type.
+          setAdding(customKind(t))
+        }}
+        onDeleted={(id) => setGraph((g) => g && { ...g, types: g.types.filter((t) => t.id !== id) })}
+      />
     </div>
+    </KindsContext.Provider>
   )
 }
 

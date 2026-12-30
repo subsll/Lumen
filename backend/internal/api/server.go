@@ -58,6 +58,8 @@ func (s *Server) Routes() http.Handler {
 	m.HandleFunc("PUT /api/cases/{id}/graph/layout", s.putGraphLayout)
 	m.HandleFunc("POST /api/cases/{id}/graph/nodes", s.addGraphNode)
 	m.HandleFunc("POST /api/cases/{id}/graph/links", s.addGraphLink)
+	m.HandleFunc("POST /api/graph/types", s.addGraphType)
+	m.HandleFunc("DELETE /api/graph/types/{id}", s.deleteGraphType)
 	m.HandleFunc("PATCH /api/graph/nodes/{id}", s.updateGraphNode)
 	m.HandleFunc("DELETE /api/graph/nodes/{id}", s.deleteGraphNode)
 	m.HandleFunc("PATCH /api/graph/links/{id}", s.updateGraphLink)

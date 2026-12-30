@@ -68,6 +68,7 @@ func actionLabel(a string) string {
 		"graph.entity_added":          "Graph entity added", "graph.entity_updated": "Graph entity updated",
 		"graph.entity_removed": "Graph entity removed", "graph.link_added": "Graph link added",
 		"graph.link_updated": "Graph link relabelled", "graph.link_removed": "Graph link removed",
+		"graph.type_added": "Graph type created", "graph.type_removed": "Graph type deleted",
 	}
 	if l, ok := labels[a]; ok {
 		return l

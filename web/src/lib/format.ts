@@ -67,6 +67,8 @@ export const ACTION_LABEL: Record<string, string> = {
   "graph.link_added": "Graph link added",
   "graph.link_updated": "Graph link relabelled",
   "graph.link_removed": "Graph link removed",
+  "graph.type_added": "Graph type created",
+  "graph.type_removed": "Graph type deleted",
   "case.exported": "Case exported",
   "evidence.registered": "Evidence registered",
   "evidence.captured": "Web page captured",

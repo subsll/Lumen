@@ -255,12 +255,19 @@ export interface VaultStatus {
   keys: VaultKey[]
 }
 
-export type EntityKind = "person" | "account" | "organization" | "domain" | "email" | "phone" | "location" | "other"
+/** A node type the investigator defined. */
+export interface GraphType {
+  id: string
+  name: string
+  icon: string
+  color: string
+}
 
 export interface GraphNode {
   id: string
   evidence_id: string | null
-  kind: "evidence" | EntityKind
+  /** "evidence", a built-in kind, or the id of a custom type. */
+  kind: string
   label: string
   notes: string
   x: number
@@ -282,6 +289,7 @@ export interface GraphLink {
 export interface CaseGraph {
   nodes: GraphNode[]
   links: GraphLink[]
+  types: GraphType[]
 }
 
 export type MonitorOutcome = "baseline" | "unchanged" | "changed" | "removed" | "restored" | "inconclusive" | "error"

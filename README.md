@@ -32,7 +32,8 @@ custody, from the moment it is collected to the moment it is handed over.
 - **AI summaries.** Optionally summarise an exhibit with a model of your choice through
   [Melious](https://melious.ai), an EU-only inference API. See [AI summaries](#ai-summaries).
 - **Case graph.** Lay out a case's evidence next to people, accounts, organisations, domains, email
-  addresses, phone numbers and locations, and link them. Every link and removal is recorded in the chain of custody.
+  addresses, phone numbers and locations, and link them. Add your own node types, such as vehicles or
+  crypto wallets, with an icon and colour. Every link and removal is recorded in the chain of custody.
 - **Monitors.** Watch web pages and file URLs for changes, removal and return from a collector
   server you deploy, with in-app alerts. See [Monitors and the collector](#monitors-and-the-collector).
 - **Chain of custody.** Every action, including views and downloads, is an append-only event whose
