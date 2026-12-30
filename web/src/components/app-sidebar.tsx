@@ -19,7 +19,6 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
-import { LumenMark } from "@/components/logo"
 import { useUnreadAlerts } from "@/components/monitor-badge"
 import { openSearch } from "@/components/search-command"
 import { ThemeToggle } from "@/components/theme-toggle"
@@ -81,10 +80,10 @@ export function AppSidebar({
 
   return (
     <Sidebar collapsible="icon">
-      {/* Same 56px height as the top bar so the two read as one line. The logo is inset to line up with the nav icons. */}
+      {/* Same 56px height as the top bar so the two read as one line. The wordmark lines up with the nav icons and hides when collapsed. */}
       <SidebarHeader className="h-14 flex-row items-center gap-1 px-3 py-0 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:pt-4">
-        <Link href="/" aria-label="Lumen home" className="flex min-w-0 flex-1 items-center rounded-md pl-1.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:pl-0">
-          <LumenMark className="size-6 shrink-0" />
+        <Link href="/" aria-label="Lumen home" className="flex min-w-0 flex-1 items-center rounded-md pl-2.5 group-data-[collapsible=icon]:hidden">
+          <span className="font-[Helvetica,Arial,sans-serif] text-lg leading-none tracking-[0.08em]">LUMEN</span>
         </Link>
         <div className="flex items-center group-data-[collapsible=icon]:flex-col">
           <Button variant="ghost" size="icon-sm" className="text-muted-foreground group-data-[collapsible=icon]:hidden" onClick={openSearch} aria-label="Search (⌘K)" title="Search (⌘K)">
